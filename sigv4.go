@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -13,7 +14,37 @@ func canonicalRequest(r *http.Request) string {
 	result := r.Method + "\n"
 	result += r.URL.EscapedPath() + "\n"
 	result += canonicalQuery(r.URL.Query()) + "\n"
+
+	names := signedHeaders(r)
+	for _, name := range names {
+		result += name + ":" + headerValue(r, name) + "\n"
+	}
+	result += "\n"
+	result += strings.Join(names, ";") + "\n"
+	result += r.Header.Get("X-Amz-Content-Sha256")
 	return result
+}
+
+// signedHeaders reads the SignedHeaders=a;b;c part of the Authorization header.
+func signedHeaders(r *http.Request) []string {
+	_, rest, found := strings.Cut(r.Header.Get("Authorization"), "SignedHeaders=")
+	if !found {
+		return nil
+	}
+	list, _, _ := strings.Cut(rest, ",")
+	return strings.Split(list, ";")
+}
+
+// headerValue returns a header the way the client signed it.
+func headerValue(r *http.Request, name string) string {
+	switch name {
+	case "host":
+		return r.Host
+	case "content-length":
+		return strconv.FormatInt(r.ContentLength, 10)
+	}
+	joined := strings.Join(r.Header.Values(name), ",")
+	return strings.Join(strings.Fields(joined), " ")
 }
 
 // canonicalQuery sorts parameters by name and encodes them the AWS way.
