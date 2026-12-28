@@ -44,7 +44,8 @@ func (r *recorder) WriteHeader(code int) {
 // Query strings are left out: presigned URLs carry credentials in them.
 func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-log.Printf("canonical:\n%s", canonicalRequest(r))
+		log.Printf("canonical:\n%s", canonicalRequest(r))
+		log.Printf("signature ok: %v", verify(r, "test"))
 		start := time.Now()
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
