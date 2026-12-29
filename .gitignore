@@ -2,3 +2,4 @@
 /S3Tap
 *.exe
 /s3tap-data/
+node_modules/

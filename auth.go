@@ -6,31 +6,34 @@ import (
 	"net/http"
 )
 
-// signatureError is the XML body sent with a rejected request.
-type signatureError struct {
-	XMLName          xml.Name `xml:"Error"`
-	Code             string
-	Message          string
-	StringToSign     string
-	CanonicalRequest string
-}
-
-func requireSignature(next http.Handler, secret string) http.Handler {
+func requireSignature(next http.Handler, accessKey, secret string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ok, stringToSign := verify(r, secret)
-		if ok {
-			next.ServeHTTP(w, r)
+		s, fail := verify(r, accessKey, secret)
+		if fail == nil {
+			cleanup, bodyFail := checkBody(r, s)
+			defer cleanup()
+			fail = bodyFail
+		}
+		if fail != nil {
+			reject(w, http.StatusForbidden, fail)
 			return
 		}
-		canonical := canonicalRequest(r)
-		log.Printf("signature mismatch\n--- canonical request:\n%s\n--- string to sign:\n%s", canonical, stringToSign)
-		w.Header().Set("Content-Type", "application/xml")
-		w.WriteHeader(http.StatusForbidden)
-		xml.NewEncoder(w).Encode(signatureError{
-			Code:             "SignatureDoesNotMatch",
-			Message:          "The request signature does not match the one S3Tap calculated.",
-			StringToSign:     stringToSign,
-			CanonicalRequest: canonical,
-		})
+		next.ServeHTTP(w, r)
 	})
+}
+
+func reject(w http.ResponseWriter, status int, e *authError) {
+	if rec, ok := w.(*recorder); ok {
+		rec.failure = e
+	}
+	log.Printf("%s: %s", e.Code, e.Message)
+	if e.CanonicalRequest != "" {
+		log.Printf("--- canonical request:\n%s\n--- string to sign:\n%s", e.CanonicalRequest, e.StringToSign)
+	}
+	w.Header().Set("Content-Type", "application/xml")
+	w.WriteHeader(status)
+	xml.NewEncoder(w).Encode(struct {
+		XMLName xml.Name `xml:"Error"`
+		authError
+	}{authError: *e})
 }

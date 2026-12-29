@@ -1,8 +1,8 @@
 # S3Tap
 
-A local S3-compatible server for development that logs every request your app sends.
+A local S3-compatible server for development that shows why a request was rejected.
 
-**Status: early development.** For local development and testing only, never for production.
+**Status: early development.** For local testing only, never for production.
 
 ## Quick start
 
@@ -11,39 +11,47 @@ Requires Go 1.24+.
 ```sh
 git clone https://github.com/renlesss/S3Tap
 cd S3Tap
-go mod tidy
 go run .
 ```
 
-In another terminal (any credentials work):
+S3 API: `http://127.0.0.1:9000`. Inspector: `http://127.0.0.1:9001`.
 
 ```sh
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
 aws --endpoint-url http://127.0.0.1:9000 s3 mb s3://demo
 aws --endpoint-url http://127.0.0.1:9000 s3 cp README.md s3://demo/
-aws --endpoint-url http://127.0.0.1:9000 s3 ls s3://demo/
 ```
 
-SDK clients need **path-style** addressing (`forcePathStyle: true` in JavaScript).
+SDK clients need path-style addressing (`forcePathStyle: true` in JavaScript).
+
+## What it tells you
+
+Rejected requests get a specific code (`AccessDenied`, `InvalidAccessKeyId`, `RequestTimeTooSkewed`, `SignatureDoesNotMatch`, `XAmzContentSHA256Mismatch`). Signature mismatches include the canonical request and string-to-sign, in the response, the log and the inspector.
 
 ## Flags
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-addr` | `127.0.0.1:9000` | Listen address |
-| `-data` | `./s3tap-data` | Where objects are stored |
+| `-addr` | `127.0.0.1:9000` | S3 address, loopback only |
+| `-ui` | `127.0.0.1:9001` | Inspector address, `""` disables it |
+| `-data` | `./s3tap-data` | Storage directory |
+| `-access-key`, `-secret-key` | `test` | Credentials |
+| `-latency` | `0` | Delay per request, e.g. `500ms` |
+| `-fail-rate` | `0` | Share of requests failed with 503, 0 to 1 |
+
+## Tests
+
+With the server running with default flags:
+
+```sh
+pip install boto3 && python test_boto.py
+npm i --no-save @aws-sdk/client-s3 && node test_js.mjs
+```
 
 ## Limitations
 
-- Signatures and credentials are **not verified**: anyone who can reach the port can read and write. Keep it on `127.0.0.1`.
-- No web UI yet.
-
-## Roadmap
-
-- [x] S3 API with on-disk storage
-- [x] Request log
-- [ ] SigV4 verification with canonical request diff
-- [ ] Web UI with live request inspector
-- [ ] Latency and failure simulation
+- Trailing checksums and trailer signatures in chunked uploads are not verified.
+- Signature Version 2 and SigV4a are not supported.
+- The inspector does not manage buckets or files.
 
 Built on [gofakes3](https://github.com/johannesboyne/gofakes3) (MIT).
