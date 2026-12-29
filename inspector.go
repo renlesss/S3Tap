@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -55,12 +56,16 @@ func (in *inspector) wrap(next http.Handler) http.Handler {
 	})
 }
 
-func (in *inspector) ui() http.Handler {
+func (in *inspector) ui(files http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Reject other host names so a website cannot reach this via DNS rebinding.
 		host, _, _ := net.SplitHostPort(r.Host)
 		if host != "127.0.0.1" && host != "localhost" && host != "::1" {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/requests" {
+			files.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path != "/api/requests" {

@@ -1,28 +1,84 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>S3Tap inspector</title>
-<style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details{border-bottom:1px solid #8884;padding:6px 0}summary{word-break:break-all}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}</style>
-<h3>S3Tap requests</h3><div id="list">Waiting for requests…</div>
+<title>S3Tap</title>
+<style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px;margin-bottom:8px}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}</style>
+<nav><a href="#files">Files</a><a href="#requests">Requests</a></nav>
+<div id="files"><div id="path"></div><div id="items">Loading…</div></div>
+<div id="requests"><div id="list">Waiting for requests…</div></div>
 <script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text, ...props });
+const link = (text, ...parts) => el("a", text, { href: "#files/" + parts.map(encodeURIComponent).join("/") });
+const size = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+const row = (...children) => { const d = el("div", "", { className: "row" }); d.append(...children); return d; };
+
+async function getJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+// The location is kept in the hash: #files/bucket/prefix
+let shown = 0;
+async function showFiles() {
+  const turn = ++shown;
+  const [, bucket, prefix = ""] = location.hash.split("/").map(decodeURIComponent);
+  const crumbs = [link("buckets")];
+  if (bucket) {
+    crumbs.push(" / ", link(bucket, bucket));
+    let at = "";
+    for (const part of prefix.split("/").slice(0, -1)) {
+      at += part + "/";
+      crumbs.push(" / ", link(part, bucket, at));
+    }
+  }
+  let rows;
+  try {
+    if (!bucket) {
+      rows = (await getJSON("/api/buckets")).map((b) => row(link(b, b)));
+    } else {
+      const data = await getJSON("/api/objects?" + new URLSearchParams({ bucket, prefix }));
+      rows = data.Folders.map((f) => row(link(f.slice(prefix.length), bucket, f)));
+      for (const f of data.Files) {
+        const a = el("a", f.Key.slice(prefix.length), { href: "/api/download?" + new URLSearchParams({ bucket, key: f.Key }) });
+        rows.push(row(a, el("span", size(f.Size))));
+      }
+    }
+  } catch (e) {
+    rows = [el("div", e.message, { className: "bad" })];
+  }
+  if (turn !== shown) return;
+  $("path").replaceChildren(...crumbs);
+  $("items").replaceChildren(...(rows.length ? rows : [row("Empty")]));
+}
+
 let last = "";
-async function load() {
+async function loadRequests() {
   try {
     const text = await (await fetch("/api/requests")).text();
     if (text !== last) {
       last = text;
-      const list = document.getElementById("list");
-      list.textContent = "";
+      $("list").textContent = "";
       for (const e of (JSON.parse(text) || []).reverse()) {
-        const d = document.createElement("details"), s = document.createElement("summary"), p = document.createElement("pre");
-        s.textContent = `${e.Time} ${e.Status} ${e.Method} ${e.Path} ${e.Bytes}B ${e.Millis}ms ${e.Error ? e.Error.Code : ""}`;
+        const d = el("details", ""), x = e.Error;
+        const s = el("summary", `${e.Time} ${e.Status} ${e.Method} ${e.Path} ${e.Bytes}B ${e.Millis}ms ${x ? x.Code : ""}`);
         if (e.Status >= 400) s.className = "bad";
-        const x = e.Error;
-        p.textContent = x ? [x.Message, x.Hint && "HINT: " + x.Hint, x.CanonicalRequest && "--- canonical request\n" + x.CanonicalRequest, x.StringToSign && "--- string to sign\n" + x.StringToSign].filter(Boolean).join("\n\n") : "OK";
+        const p = el("pre", x ? [x.Message, x.Hint && "HINT: " + x.Hint, x.CanonicalRequest && "--- canonical request\n" + x.CanonicalRequest, x.StringToSign && "--- string to sign\n" + x.StringToSign].filter(Boolean).join("\n\n") : "OK");
         d.append(s, p);
-        list.append(d);
+        $("list").append(d);
       }
     }
   } catch {}
-  setTimeout(load, 1000);
+  setTimeout(loadRequests, 1000);
 }
-load();
+
+function route() {
+  const requests = location.hash.startsWith("#requests");
+  $("requests").hidden = !requests;
+  $("files").hidden = requests;
+  for (const a of document.querySelectorAll("nav a")) a.className = (a.hash === "#requests") === requests ? "on" : "";
+  if (!requests) showFiles();
+}
+addEventListener("hashchange", route);
+route();
+loadRequests();
 </script>

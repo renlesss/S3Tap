@@ -14,7 +14,7 @@ cd S3Tap
 go run .
 ```
 
-S3 API: `http://127.0.0.1:9000`. Inspector: `http://127.0.0.1:9001`.
+S3 API: `http://127.0.0.1:9000`. Web UI (files and request inspector): `http://127.0.0.1:9001`.
 
 ```sh
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
@@ -56,6 +56,6 @@ npm i --no-save @aws-sdk/client-s3 && node test_js.mjs
 
 - Trailing checksums and trailer signatures in chunked uploads are not verified.
 - Signature Version 2 and SigV4a are not supported.
-- The inspector does not manage buckets or files.
+- The web UI browses and downloads files; it cannot upload or delete yet. It has no login, so any program on your machine can read the files through it.
 
 Built on [gofakes3](https://github.com/johannesboyne/gofakes3) (MIT).

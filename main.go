@@ -49,11 +49,11 @@ func main() {
 	in := &inspector{}
 	s3 := requireSignature(gofakes3.New(backend).Server(), *accessKey, *secret)
 	if *uiAddr != "" {
-		log.Printf("inspector on http://%s", *uiAddr)
-		go func() { log.Fatal(http.ListenAndServe(*uiAddr, in.ui())) }()
+		log.Printf("web UI on http://%s", *uiAddr)
+		go func() { log.Fatal(http.ListenAndServe(*uiAddr, in.ui(browse(backend)))) }()
 	}
 	log.Printf("S3Tap on http://%s (data: %s)", *addr, *data)
-	log.Fatal(http.ListenAndServe(*addr, in.wrap(cors(chaos(s3, *latency, *failRate), list(*origins)))))
+	log.Fatal(http.ListenAndServe(*addr, in.wrap(cors(chaos(pointToUI(s3, *uiAddr), *latency, *failRate), list(*origins)))))
 }
 
 // isLoopback reports whether addr is host:port on this machine only.
