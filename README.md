@@ -38,6 +38,8 @@ On a mismatch S3Tap also re-signs the request with common client mistakes (stray
 | `-ui` | `127.0.0.1:9001` | Inspector address, `""` disables it |
 | `-data` | `./s3tap-data` | Storage directory |
 | `-access-key`, `-secret-key` | `test` | Credentials |
+| `-bucket` | | Buckets to create at startup, comma separated |
+| `-cors-origin` | | Extra browser origins allowed, comma separated; localhost is always allowed |
 | `-latency` | `0` | Delay per request, e.g. `500ms` |
 | `-fail-rate` | `0` | Share of requests failed with 503, 0 to 1 |
 

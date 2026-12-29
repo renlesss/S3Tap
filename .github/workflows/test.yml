@@ -1,0 +1,30 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: End-to-end
+        run: |
+          go build -o s3tap .
+          ./s3tap -data "$RUNNER_TEMP/data" > "$RUNNER_TEMP/s3tap.log" 2>&1 &
+          timeout 30 sh -c 'until curl -s 127.0.0.1:9000 >/dev/null; do sleep 1; done'
+          pip install boto3
+          python test_boto.py | tee out.txt
+          grep -q '^failed: 0$' out.txt
+          npm i --no-save @aws-sdk/client-s3
+          node test_js.mjs
