@@ -28,6 +28,8 @@ SDK clients need path-style addressing (`forcePathStyle: true` in JavaScript).
 
 Rejected requests get a specific code (`AccessDenied`, `InvalidAccessKeyId`, `RequestTimeTooSkewed`, `SignatureDoesNotMatch`, `XAmzContentSHA256Mismatch`). Signature mismatches include the canonical request and string-to-sign, in the response, the log and the inspector.
 
+On a mismatch S3Tap also re-signs the request with common client mistakes (stray whitespace in the secret, different `Host`, wrong path or query encoding, headers or paths changed by a proxy). If one of them reproduces your signature, the `Hint` field names it.
+
 ## Flags
 
 | Flag | Default | Meaning |

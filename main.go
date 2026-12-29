@@ -21,11 +21,8 @@ func main() {
 	failRate := flag.Float64("fail-rate", 0, "share of requests to fail with 503, 0 to 1")
 	flag.Parse()
 
-	for _, a := range []string{*addr, *uiAddr} {
-		host, _, err := net.SplitHostPort(a)
-		if a != "" && (err != nil || (host != "localhost" && !net.ParseIP(host).IsLoopback())) {
-			log.Fatalf("%q: S3Tap only listens on loopback addresses", a)
-		}
+	if !isLoopback(*addr) || (*uiAddr != "" && !isLoopback(*uiAddr)) {
+		log.Fatalf("-addr %q, -ui %q: S3Tap only listens on loopback addresses", *addr, *uiAddr)
 	}
 	fs, err := s3afero.FsPath(*data, s3afero.FsPathCreateAll)
 	if err != nil {
@@ -44,4 +41,10 @@ func main() {
 	}
 	log.Printf("S3Tap on http://%s (data: %s)", *addr, *data)
 	log.Fatal(http.ListenAndServe(*addr, in.wrap(chaos(s3, *latency, *failRate))))
+}
+
+// isLoopback reports whether addr is host:port on this machine only.
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	return err == nil && (host == "localhost" || net.ParseIP(host).IsLoopback())
 }

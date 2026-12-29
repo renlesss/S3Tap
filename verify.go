@@ -13,7 +13,7 @@ import (
 const maxSkew = 15 * time.Minute
 
 type authError struct {
-	Code, Message, StringToSign, CanonicalRequest string
+	Code, Message, Hint, StringToSign, CanonicalRequest string
 }
 
 // signing holds what chunk verification needs after the headers pass.
@@ -68,16 +68,32 @@ func verify(r *http.Request, accessKey, secret string) (*signing, *authError) {
 	}
 
 	canonical := canonicalRequest(r)
-	hash := sha256.Sum256([]byte(canonical))
-	stringToSign := "AWS4-HMAC-SHA256\n" + date + "\n" + scope + "\n" + hex.EncodeToString(hash[:])
-	key := []byte("AWS4" + secret)
-	for _, part := range parts {
-		key = sign(key, part)
-	}
+	stringToSign := stringToSign(date, scope, canonical)
+	key := signingKey(secret, scope)
 	if !hmac.Equal([]byte(hex.EncodeToString(sign(key, stringToSign))), []byte(signature)) {
-		return nil, &authError{"SignatureDoesNotMatch", "Signature differs. Compare these with your client's; if they match, the secret key is wrong.", stringToSign, canonical}
+		return nil, &authError{
+			Code:             "SignatureDoesNotMatch",
+			Message:          "Signature differs. Compare these with your client's; if they match, the secret key is wrong.",
+			Hint:             diagnose(r, secret, date, scope, signature),
+			StringToSign:     stringToSign,
+			CanonicalRequest: canonical,
+		}
 	}
 	return &signing{key, date, scope, signature}, nil
+}
+
+func stringToSign(date, scope, canonical string) string {
+	hash := sha256.Sum256([]byte(canonical))
+	return "AWS4-HMAC-SHA256\n" + date + "\n" + scope + "\n" + hex.EncodeToString(hash[:])
+}
+
+// signingKey derives the key from the secret and date/region/service/aws4_request.
+func signingKey(secret, scope string) []byte {
+	key := []byte("AWS4" + secret)
+	for _, part := range strings.Split(scope, "/") {
+		key = sign(key, part)
+	}
+	return key
 }
 
 func authField(auth, name string) string {

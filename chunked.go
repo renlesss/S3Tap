@@ -5,12 +5,31 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 )
+
+var (
+	errChunkSignature = errors.New("chunk signature differs")
+	errChunkFormat    = errors.New("malformed chunk framing")
+	errStore          = errors.New("cannot store chunk")
+)
+
+func chunkErrorCode(err error) string {
+	switch {
+	case errors.Is(err, errChunkSignature):
+		return "SignatureDoesNotMatch"
+	case errors.Is(err, errChunkFormat):
+		return "InvalidRequest"
+	case errors.Is(err, errStore):
+		return "InternalError"
+	}
+	return "IncompleteBody"
+}
 
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
@@ -36,7 +55,7 @@ func checkBody(r *http.Request, s *signing) (func(), *authError) {
 	if chunked {
 		n, err = decodeChunks(out, r.Body, s, strings.HasPrefix(declared, "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"))
 		if err != nil {
-			return bad("SignatureDoesNotMatch", "Chunked upload: "+err.Error())
+			return bad(chunkErrorCode(err), "Chunked upload: "+err.Error())
 		}
 		if strconv.FormatInt(n, 10) != r.Header.Get("X-Amz-Decoded-Content-Length") {
 			return bad("IncompleteBody", "Decoded size differs from X-Amz-Decoded-Content-Length.")
@@ -71,7 +90,7 @@ func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total
 		sizeText, signature, _ := strings.Cut(strings.TrimSpace(line), ";chunk-signature=")
 		size, err := strconv.ParseInt(sizeText, 16, 64)
 		if err != nil || size < 0 || size > 64<<20 {
-			return total, errors.New("bad chunk size")
+			return total, fmt.Errorf("%w: bad chunk size", errChunkFormat)
 		}
 		data := make([]byte, size)
 		if _, err := io.ReadFull(in, data); err != nil {
@@ -81,7 +100,7 @@ func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total
 			sum := sha256.Sum256(data)
 			want := hex.EncodeToString(sign(s.key, "AWS4-HMAC-SHA256-PAYLOAD\n"+s.date+"\n"+s.scope+"\n"+previous+"\n"+emptyHash+"\n"+hex.EncodeToString(sum[:])))
 			if signature != want {
-				return total, errors.New("chunk signature differs")
+				return total, errChunkSignature
 			}
 			previous = want
 		}
@@ -91,11 +110,11 @@ func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total
 			return total, err
 		}
 		if _, err := out.Write(data); err != nil {
-			return total, err
+			return total, fmt.Errorf("%w: %v", errStore, err)
 		}
 		total += size
 		if end, err := in.ReadString('\n'); err != nil || end != "\r\n" {
-			return total, errors.New("missing chunk terminator")
+			return total, fmt.Errorf("%w: missing chunk terminator", errChunkFormat)
 		}
 	}
 }

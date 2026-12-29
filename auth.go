@@ -15,7 +15,7 @@ func requireSignature(next http.Handler, accessKey, secret string) http.Handler 
 			fail = bodyFail
 		}
 		if fail != nil {
-			reject(w, http.StatusForbidden, fail)
+			reject(w, statusFor(fail.Code), fail)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -27,6 +27,9 @@ func reject(w http.ResponseWriter, status int, e *authError) {
 		rec.failure = e
 	}
 	log.Printf("%s: %s", e.Code, e.Message)
+	if e.Hint != "" {
+		log.Printf("hint: %s", e.Hint)
+	}
 	if e.CanonicalRequest != "" {
 		log.Printf("--- canonical request:\n%s\n--- string to sign:\n%s", e.CanonicalRequest, e.StringToSign)
 	}
@@ -36,4 +39,15 @@ func reject(w http.ResponseWriter, status int, e *authError) {
 		XMLName xml.Name `xml:"Error"`
 		authError
 	}{authError: *e})
+}
+
+// statusFor matches the HTTP status AWS uses for each error code.
+func statusFor(code string) int {
+	switch code {
+	case "IncompleteBody", "InvalidRequest", "XAmzContentSHA256Mismatch", "AuthorizationHeaderMalformed", "AuthorizationQueryParametersError":
+		return http.StatusBadRequest
+	case "InternalError":
+		return http.StatusInternalServerError
+	}
+	return http.StatusForbidden
 }

@@ -11,18 +11,30 @@ import (
 
 // canonicalRequest rebuilds the string the client signed.
 func canonicalRequest(r *http.Request) string {
-	result := r.Method + "\n"
-	result += r.URL.EscapedPath() + "\n"
-	result += canonicalQuery(signedQuery(r)) + "\n"
+	return requestParts(r).canonical()
+}
 
-	names := signedHeaders(r)
-	for _, name := range names {
-		result += name + ":" + headerValue(r, name) + "\n"
+// parts is everything that goes into a canonical request.
+type parts struct {
+	method, path, query, payload string
+	names                        []string
+	headers                      map[string]string
+}
+
+func requestParts(r *http.Request) parts {
+	p := parts{r.Method, r.URL.EscapedPath(), canonicalQuery(signedQuery(r)), payloadHash(r), signedHeaders(r), map[string]string{}}
+	for _, name := range p.names {
+		p.headers[name] = headerValue(r, name)
 	}
-	result += "\n"
-	result += strings.Join(names, ";") + "\n"
-	result += payloadHash(r)
-	return result
+	return p
+}
+
+func (p parts) canonical() string {
+	result := p.method + "\n" + p.path + "\n" + p.query + "\n"
+	for _, name := range p.names {
+		result += name + ":" + p.headers[name] + "\n"
+	}
+	return result + "\n" + strings.Join(p.names, ";") + "\n" + p.payload
 }
 
 // signedHeaders reads the SignedHeaders=a;b;c part of the Authorization header.
