@@ -9,28 +9,28 @@ import (
 )
 
 // verify reports whether the request was signed with secret.
-func verify(r *http.Request, secret string) bool {
+func verify(r *http.Request, secret string) (ok bool, stringToSign string) {
 	auth := r.Header.Get("Authorization")
 
 	// Credential=KEY/date/region/service/aws4_request
 	_, rest, found := strings.Cut(auth, "Credential=")
 	if !found {
-		return false
+		return false, ""
 	}
 	credential, _, _ := strings.Cut(rest, ",")
 	_, scope, _ := strings.Cut(credential, "/")
 	parts := strings.Split(scope, "/")
 	if len(parts) != 4 {
-		return false
+		return false, ""
 	}
 
 	_, got, found := strings.Cut(auth, "Signature=")
 	if !found {
-		return false
+		return false, ""
 	}
 
 	hash := sha256.Sum256([]byte(canonicalRequest(r)))
-	stringToSign := "AWS4-HMAC-SHA256\n" +
+	stringToSign = "AWS4-HMAC-SHA256\n" +
 		r.Header.Get("X-Amz-Date") + "\n" +
 		scope + "\n" +
 		hex.EncodeToString(hash[:])
@@ -41,7 +41,7 @@ func verify(r *http.Request, secret string) bool {
 		key = sign(key, part)
 	}
 	want := hex.EncodeToString(sign(key, stringToSign))
-	return hmac.Equal([]byte(want), []byte(got))
+	return hmac.Equal([]byte(want), []byte(got)), stringToSign
 }
 
 func sign(key []byte, data string) []byte {
