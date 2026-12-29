@@ -50,7 +50,7 @@ func main() {
 	s3 := requireSignature(gofakes3.New(backend).Server(), *accessKey, *secret)
 	if *uiAddr != "" {
 		log.Printf("web UI on http://%s", *uiAddr)
-		go func() { log.Fatal(http.ListenAndServe(*uiAddr, in.ui(browse(backend)))) }()
+		go func() { log.Fatal(http.ListenAndServe(*uiAddr, in.ui(browse(backend, *addr, *accessKey, *secret)))) }()
 	}
 	log.Printf("S3Tap on http://%s (data: %s)", *addr, *data)
 	log.Fatal(http.ListenAndServe(*addr, in.wrap(cors(chaos(pointToUI(s3, *uiAddr), *latency, *failRate), list(*origins)))))

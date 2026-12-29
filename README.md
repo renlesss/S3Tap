@@ -56,6 +56,6 @@ npm i --no-save @aws-sdk/client-s3 && node test_js.mjs
 
 - Trailing checksums and trailer signatures in chunked uploads are not verified.
 - Signature Version 2 and SigV4a are not supported.
-- The web UI browses and downloads files; it cannot upload or delete yet. It has no login, so any program on your machine can read the files through it.
+- The web UI uploads, downloads, deletes and copies presigned links. It has no login, so any program on your machine can read and change the files through it.
 
 Built on [gofakes3](https://github.com/johannesboyne/gofakes3) (MIT).

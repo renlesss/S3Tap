@@ -1,8 +1,8 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>S3Tap</title>
-<style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px;margin-bottom:8px}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}</style>
+<style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px;margin-bottom:8px}button,label.btn{font:inherit;padding:4px 8px;border:1px solid #8886;border-radius:4px;background:none;color:inherit}.acts{display:flex;gap:8px;align-items:center;white-space:nowrap}#tools{margin:8px 0}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}</style>
 <nav><a href="#files">Files</a><a href="#requests">Requests</a></nav>
-<div id="files"><div id="path"></div><div id="items">Loading…</div></div>
+<div id="files"><div id="path"></div><div id="tools" hidden><label class="btn">Upload<input type="file" id="upload" multiple hidden></label> <span id="status"></span></div><div id="items">Loading…</div></div>
 <div id="requests"><div id="list">Waiting for requests…</div></div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -16,6 +16,51 @@ async function getJSON(url) {
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
+
+// api sends the header the server requires for anything that changes data.
+async function api(method, name, params, body) {
+  const res = await fetch("/api/" + name + "?" + new URLSearchParams(params), { method, body, headers: { "X-S3tap": "1" } });
+  if (!res.ok) throw new Error(await res.text());
+  return res;
+}
+const say = (text) => $("status").textContent = text;
+
+function actions(bucket, key, bytes) {
+  const button = (text, run) => el("button", text, { onclick: () => run().catch((e) => say(e.message)) });
+  const box = el("span", "", { className: "acts" });
+  box.append(size(bytes), button("Link", async () => {
+    const url = await (await api("GET", "presign", { bucket, key })).json();
+    try {
+      await navigator.clipboard.writeText(url);
+      say("Link copied, valid for 1 hour");
+    } catch {
+      prompt("Valid for 1 hour", url);
+    }
+  }), button("Delete", async () => {
+    if (!confirm("Delete " + key + "?")) return;
+    await api("DELETE", "object", { bucket, key });
+    say("Deleted " + key);
+    await showFiles();
+  }));
+  return box;
+}
+
+let here = {};
+$("upload").onchange = async () => {
+  const { bucket, prefix, names } = here;
+  try {
+    for (const f of $("upload").files) {
+      if (names.has(prefix + f.name) && !confirm("Replace " + f.name + "?")) continue;
+      say("Uploading " + f.name);
+      await api("PUT", "object", { bucket, key: prefix + f.name }, f);
+      say("Uploaded " + f.name);
+    }
+  } catch (e) {
+    say(e.message);
+  }
+  $("upload").value = "";
+  await showFiles();
+};
 
 // The location is kept in the hash: #files/bucket/prefix
 let shown = 0;
@@ -32,6 +77,7 @@ async function showFiles() {
     }
   }
   let rows;
+  const names = new Set();
   try {
     if (!bucket) {
       rows = (await getJSON("/api/buckets")).map((b) => row(link(b, b)));
@@ -40,13 +86,16 @@ async function showFiles() {
       rows = data.Folders.map((f) => row(link(f.slice(prefix.length), bucket, f)));
       for (const f of data.Files) {
         const a = el("a", f.Key.slice(prefix.length), { href: "/api/download?" + new URLSearchParams({ bucket, key: f.Key }) });
-        rows.push(row(a, el("span", size(f.Size))));
+        names.add(f.Key);
+        rows.push(row(a, actions(bucket, f.Key, f.Size)));
       }
     }
   } catch (e) {
     rows = [el("div", e.message, { className: "bad" })];
   }
   if (turn !== shown) return;
+  here = { bucket, prefix, names };
+  $("tools").hidden = !bucket;
   $("path").replaceChildren(...crumbs);
   $("items").replaceChildren(...(rows.length ? rows : [row("Empty")]));
 }
