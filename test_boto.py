@@ -90,4 +90,9 @@ check('unsigned chunks + trailer', lambda: signed('STREAMING-UNSIGNED-PAYLOAD-TR
     b'5\r\nhello\r\n0\r\nx-amz-checksum-crc32:NhCmhg==\r\n\r\n',
     {'content-encoding': 'aws-chunked', 'x-amz-decoded-content-length': '5'}))
 check('unsigned chunks content', lambda: same(s3.get_object(Bucket='boto-test', Key='raw')['Body'].read(), b'hello'))
+s3.put_object(Bucket='boto-test', Key='keep', Body=b'original')
+check('retention refused', lambda: s3.put_object_retention(Bucket='boto-test', Key='keep', Retention={'Mode': 'GOVERNANCE', 'RetainUntilDate': datetime.datetime(2030, 1, 1)}), 'NotImplemented')
+check('legal hold refused', lambda: s3.put_object_legal_hold(Bucket='boto-test', Key='keep', LegalHold={'Status': 'ON'}), 'NotImplemented')
+check('object untouched', lambda: same(s3.get_object(Bucket='boto-test', Key='keep')['Body'].read(), b'original'))
+check('delete policy refused', lambda: s3.delete_bucket_policy(Bucket='boto-test'), 'NotImplemented')
 print('failed:', failed)

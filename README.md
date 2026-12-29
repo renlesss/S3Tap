@@ -30,6 +30,8 @@ Rejected requests get a specific code (`AccessDenied`, `InvalidAccessKeyId`, `Re
 
 On a mismatch S3Tap also re-signs the request with common client mistakes (stray whitespace in the secret, different `Host`, wrong path or query encoding, headers or paths changed by a proxy). If one of them reproduces your signature, the `Hint` field names it.
 
+Unsupported features (bucket policy, CORS rules, lifecycle, encryption, object lock and similar) answer `NotImplemented` and change nothing. ACL calls are accepted and ignored.
+
 ## Flags
 
 | Flag | Default | Meaning |

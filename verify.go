@@ -58,13 +58,16 @@ func verify(r *http.Request, accessKey, secret string) (*signing, *authError) {
 			return fail("AuthorizationQueryParametersError", "X-Amz-Expires must be between 1 and 604800.")
 		}
 		if age > time.Duration(secs)*time.Second {
-			return fail("AccessDenied", "Request has expired: presigned URL is past X-Amz-Expires.")
+			expired := age - time.Duration(secs)*time.Second
+			return nil, &authError{Code: "AccessDenied", Message: "Request has expired: presigned URL is past X-Amz-Expires.",
+				Hint: "The link lived " + strconv.Itoa(secs) + " seconds and expired " + expired.Round(time.Second).String() + " ago. Generate a new one."}
 		}
 		if age < -maxSkew {
 			return fail("RequestTimeTooSkewed", "Presigned URL is dated in the future. Check the client clock.")
 		}
 	} else if age.Abs() > maxSkew {
-		return fail("RequestTimeTooSkewed", "Client and server clocks differ by "+age.Round(time.Second).String()+".")
+		return nil, &authError{Code: "RequestTimeTooSkewed", Message: "Client and server clocks differ by " + age.Round(time.Second).String() + ".",
+			Hint: "Sync the clock of the machine or container running your client. A reused, previously signed request also causes this."}
 	}
 
 	canonical := canonicalRequest(r)

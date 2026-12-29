@@ -47,7 +47,7 @@ func main() {
 	}
 
 	in := &inspector{}
-	s3 := requireSignature(gofakes3.New(backend).Server(), *accessKey, *secret)
+	s3 := requireSignature(guard(gofakes3.New(backend).Server()), *accessKey, *secret)
 	if *uiAddr != "" {
 		log.Printf("web UI on http://%s", *uiAddr)
 		go func() { log.Fatal(http.ListenAndServe(*uiAddr, in.ui(browse(backend, *addr, *accessKey, *secret)))) }()

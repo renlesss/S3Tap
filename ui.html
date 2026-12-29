@@ -3,7 +3,7 @@
 <style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px;margin-bottom:8px}button,label.btn{font:inherit;padding:4px 8px;border:1px solid #8886;border-radius:4px;background:none;color:inherit}.acts{display:flex;gap:8px;align-items:center;white-space:nowrap}#tools{margin:8px 0}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}</style>
 <nav><a href="#files">Files</a><a href="#requests">Requests</a></nav>
 <div id="files"><div id="path"></div><div id="tools" hidden><label class="btn">Upload<input type="file" id="upload" multiple hidden></label> <span id="status"></span></div><div id="items">Loading…</div></div>
-<div id="requests"><div id="list">Waiting for requests…</div></div>
+<div id="requests"><label><input type="checkbox" id="errors"> Errors only</label><div id="list">Waiting for requests…</div></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text, ...props });
@@ -104,10 +104,12 @@ let last = "";
 async function loadRequests() {
   try {
     const text = await (await fetch("/api/requests")).text();
-    if (text !== last) {
-      last = text;
+    const only = $("errors").checked;
+    if (text + only !== last) {
+      last = text + only;
       $("list").textContent = "";
       for (const e of (JSON.parse(text) || []).reverse()) {
+        if (only && e.Status < 400) continue;
         const d = el("details", ""), x = e.Error;
         const s = el("summary", `${e.Time} ${e.Status} ${e.Method} ${e.Path} ${e.Bytes}B ${e.Millis}ms ${x ? x.Code : ""}`);
         if (e.Status >= 400) s.className = "bad";
