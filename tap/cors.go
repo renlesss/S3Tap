@@ -13,6 +13,12 @@ import (
 // visits could sign requests and read the data.
 func cors(next http.Handler, extra []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A website can point its own name at 127.0.0.1 (DNS rebinding). Its
+		// same-origin GETs carry no Origin header, so check Host too.
+		if !allowedHost(r.Host, extra) {
+			reject(w, http.StatusForbidden, &authError{Code: "AccessDenied", Message: "Host " + r.Host + " is not allowed. If a proxy of yours sends it, start S3Tap with -cors-origin http://" + r.Host})
+			return
+		}
 		origin := r.Header.Get("Origin")
 		if origin == "" {
 			next.ServeHTTP(w, r)
@@ -37,11 +43,26 @@ func cors(next http.Handler, extra []string) http.Handler {
 	})
 }
 
+func allowedHost(hostport string, extra []string) bool {
+	u := url.URL{Host: hostport}
+	name := u.Hostname()
+	if name == "host.docker.internal" || localName(name) {
+		return true
+	}
+	return slices.ContainsFunc(extra, func(origin string) bool {
+		o, err := url.Parse(origin)
+		return err == nil && o.Hostname() == name
+	})
+}
+
+func localName(host string) bool {
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || net.ParseIP(host).IsLoopback()
+}
+
 func localOrigin(origin string) bool {
 	u, err := url.Parse(origin)
 	if err != nil {
 		return false
 	}
-	host := u.Hostname()
-	return host == "localhost" || strings.HasSuffix(host, ".localhost") || net.ParseIP(host).IsLoopback()
+	return localName(u.Hostname())
 }

@@ -33,3 +33,15 @@ func TestCORS(t *testing.T) {
 		}
 	}
 }
+
+func TestHostCheck(t *testing.T) {
+	for host, want := range map[string]bool{
+		"127.0.0.1:9000": true, "localhost:9000": true, "[::1]:9000": true, "demo.localhost:9000": true,
+		"host.docker.internal:9000": true, "app.example": true,
+		"evil.example:9000": false, "127.0.0.1.evil.example": false, "": false,
+	} {
+		if got := allowedHost(host, []string{"https://app.example"}); got != want {
+			t.Errorf("%q: got %v", host, got)
+		}
+	}
+}

@@ -5,6 +5,7 @@ package tap
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"time"
@@ -83,7 +84,7 @@ func New(o Options) (*Server, error) {
 	}
 
 	in := &inspector{region: o.Region}
-	s3 := requireSignature(guard(gofakes3.New(backend).Server()), o.AccessKey, o.SecretKey, o.Region)
+	s3 := requireSignature(guard(copyPart(gofakes3.New(backend).Server(), backend)), o.AccessKey, o.SecretKey, o.Region)
 	s3 = chaos(pointToUI(s3, o.UIAddr), o.Latency, o.FailRate, match)
 	return &Server{
 		s3:  in.wrap(cors(s3, slices.Clone(o.CORSOrigins))),
@@ -100,7 +101,12 @@ func storage(dir string) (gofakes3.Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s3afero.MultiBucket(fs)
+	backend, err := s3afero.MultiBucket(fs)
+	if err != nil {
+		return nil, err
+	}
+	// MultiBucket keeps object files under "buckets" in the data directory.
+	return &disk{MultiBucketBackend: backend, root: filepath.Join(dir, "buckets")}, nil
 }
 
 // S3 is the handler for the S3 API.

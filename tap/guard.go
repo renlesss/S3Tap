@@ -10,8 +10,8 @@ import (
 // The storage library ignores these subresources and treats the request as a
 // plain one: a PUT overwrites the object and a DELETE removes the bucket.
 var unsupported = []string{
-	"accelerate", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
-	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
+	"abac", "accelerate", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
+	"inventory", "legal-hold", "lifecycle", "logging", "metadataConfiguration", "metadataTable", "metrics", "notification",
 	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock",
 	"renameObject", "replication", "requestPayment", "restore", "retention", "select",
 	"session", "torrent", "website",
@@ -38,9 +38,33 @@ func guard(next http.Handler) http.Handler {
 				return
 			}
 		}
+		if header := ignored(r); header != "" {
+			reject(w, http.StatusNotImplemented, &authError{Code: "NotImplemented",
+				Message: "S3Tap does not support the " + header + " header on this request. Nothing was changed."})
+			return
+		}
 		if query.Has("acl") {
 			log.Print("warning: ACLs are accepted but ignored; real S3 may behave differently")
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ignored names a header the library would drop, turning a conditional or
+// partial write into an unconditional one.
+func ignored(r *http.Request) string {
+	var names []string
+	switch r.Method {
+	case http.MethodDelete:
+		names = []string{"If-Match", "X-Amz-If-Match-Last-Modified-Time", "X-Amz-If-Match-Size"}
+	case http.MethodPut:
+		// copyPart applies the ETag conditions on a copy source.
+		names = []string{"X-Amz-Write-Offset-Bytes", "X-Amz-Copy-Source-If-Modified-Since", "X-Amz-Copy-Source-If-Unmodified-Since"}
+	}
+	for _, name := range names {
+		if r.Header.Get(name) != "" {
+			return name
+		}
+	}
+	return ""
 }

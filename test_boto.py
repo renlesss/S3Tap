@@ -95,4 +95,34 @@ check('retention refused', lambda: s3.put_object_retention(Bucket='boto-test', K
 check('legal hold refused', lambda: s3.put_object_legal_hold(Bucket='boto-test', Key='keep', LegalHold={'Status': 'ON'}), 'NotImplemented')
 check('object untouched', lambda: same(s3.get_object(Bucket='boto-test', Key='keep')['Body'].read(), b'original'))
 check('delete policy refused', lambda: s3.delete_bucket_policy(Bucket='boto-test'), 'NotImplemented')
+def copy_large():
+    s3.put_object(Bucket='boto-test', Key='src9', Body=os.urandom(9 * 1024 * 1024))
+    s3.copy({'Bucket': 'boto-test', 'Key': 'src9'}, 'boto-test', 'dst9')
+    same(s3.get_object(Bucket='boto-test', Key='dst9')['Body'].read(), s3.get_object(Bucket='boto-test', Key='src9')['Body'].read())
+
+check('large copy', copy_large)
+check('small copy if-match', lambda: s3.copy_object(Bucket='boto-test', Key='c1', CopySource='boto-test/a b+c.txt',
+    CopySourceIfMatch=s3.head_object(Bucket='boto-test', Key='a b+c.txt')['ETag']))
+check('copy wrong etag', lambda: s3.copy_object(Bucket='boto-test', Key='c2', CopySource='boto-test/a b+c.txt', CopySourceIfMatch='"nope"'), 'PreconditionFailed')
+
+def pages():
+    for i in range(3):
+        s3.put_object(Bucket='boto-test', Key=f'page/{i}', Body=b'x')
+    got = [o['Key'] for p in s3.get_paginator('list_objects_v2').paginate(Bucket='boto-test', Prefix='page/', PaginationConfig={'PageSize': 1}) for o in p['Contents']]
+    same(got, ['page/0', 'page/1', 'page/2'])
+    assert s3.list_objects_v2(Bucket='boto-test', Prefix='page/', MaxKeys=1)['IsTruncated'], 'MaxKeys ignored'
+
+check('pagination', pages)
+
+def conditional_delete():
+    s3.put_object(Bucket='boto-test', Key='keep', Body=b'original')
+    s3.meta.events.register('before-call.s3.DeleteObject', lambda params, **_: params['headers'].update({'If-Match': '"nope"'}), unique_id='c')
+    try:
+        s3.delete_object(Bucket='boto-test', Key='keep')
+    finally:
+        s3.meta.events.unregister('before-call.s3.DeleteObject', unique_id='c')
+
+check('conditional delete refused', conditional_delete, 'NotImplemented')
+check('conditional delete kept object', lambda: same(s3.get_object(Bucket='boto-test', Key='keep')['Body'].read(), b'original'))
+check('foreign host', lambda: fetch(URL + '/', headers={'Host': 'evil.example'}), 'not allowed')
 print('failed:', failed)
