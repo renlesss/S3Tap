@@ -133,3 +133,18 @@ func TestUnexplainedMismatch(t *testing.T) {
 		t.Error(body)
 	}
 }
+
+// signedRequest signs a request without a body; headers stay unsigned.
+func signedRequest(method, path string, headers map[string]string) *http.Request {
+	r := httptest.NewRequest(method, "http://127.0.0.1:9000"+path, nil)
+	date := time.Now().UTC().Format("20060102T150405Z")
+	scope := date[:8] + "/us-east-1/s3/aws4_request"
+	canonical := parts{method, path, "", "UNSIGNED-PAYLOAD", []string{"host", "x-amz-date"}, map[string]string{"host": r.Host, "x-amz-date": date}}.canonical()
+	signature := hex.EncodeToString(sign(signingKey("test", scope), stringToSign(date, scope, canonical)))
+	r.Header.Set("X-Amz-Date", date)
+	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/"+scope+", SignedHeaders=host;x-amz-date, Signature="+signature)
+	for name, value := range headers {
+		r.Header.Set(name, value)
+	}
+	return r
+}

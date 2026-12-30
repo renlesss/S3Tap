@@ -84,7 +84,7 @@ func New(o Options) (*Server, error) {
 	}
 
 	in := &inspector{region: o.Region}
-	s3 := requireSignature(guard(copyPart(gofakes3.New(backend).Server(), backend)), o.AccessKey, o.SecretKey, o.Region)
+	s3 := requireSignature(guard(copyPart(conditions(gofakes3.New(backend).Server()), backend)), o.AccessKey, o.SecretKey, o.Region)
 	s3 = chaos(pointToUI(s3, o.UIAddr), o.Latency, o.FailRate, match)
 	return &Server{
 		s3:  in.wrap(cors(s3, slices.Clone(o.CORSOrigins))),
