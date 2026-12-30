@@ -57,6 +57,12 @@ func (c *conditional) WriteHeader(status int) {
 		for _, name := range []string{"Content-Length", "Content-Range", "Content-Encoding", "Content-Disposition", "Accept-Ranges"} {
 			h.Del(name)
 		}
+		// They describe the object, and SDKs would check the error body against them.
+		for name := range h {
+			if strings.HasPrefix(name, "X-Amz-Checksum-") {
+				delete(h, name)
+			}
+		}
 	}
 	if status == http.StatusPreconditionFailed {
 		reject(c.ResponseWriter, status, &authError{Code: "PreconditionFailed",

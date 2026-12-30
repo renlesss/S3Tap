@@ -124,5 +124,19 @@ def conditional_delete():
 
 check('conditional delete refused', conditional_delete, 'NotImplemented')
 check('conditional delete kept object', lambda: same(s3.get_object(Bucket='boto-test', Key='keep')['Body'].read(), b'original'))
+# A failed condition must not carry the object's checksum: the SDK would try to
+# verify the error body against it and crash.
+s3.put_object(Bucket='boto-test', Key='summed', Body=b'checksummed', ChecksumAlgorithm='CRC32')
+tag = s3.head_object(Bucket='boto-test', Key='summed')['ETag']
+read = lambda op, **cond: lambda: op(Bucket='boto-test', Key='summed', **cond)
+past = datetime.datetime(2000, 1, 1)
+check('get if-match fails', read(s3.get_object, IfMatch='"nope"'), 'PreconditionFailed')
+check('get if-unmodified-since fails', read(s3.get_object, IfUnmodifiedSince=past), 'PreconditionFailed')
+check('get if-none-match', read(s3.get_object, IfNoneMatch=tag), '304')
+check('head if-match fails', read(s3.head_object, IfMatch='"nope"', ChecksumMode='ENABLED'), '412')
+check('head if-none-match', read(s3.head_object, IfNoneMatch=tag, ChecksumMode='ENABLED'), '304')
+check('get bad range', read(s3.get_object, Range='bytes=999-'), 'InvalidRange')
+check('get missing key', lambda: s3.get_object(Bucket='boto-test', Key='nothing', IfMatch=tag), 'NoSuchKey')
+check('get if-match', lambda: same(s3.get_object(Bucket='boto-test', Key='summed', IfMatch=tag)['Body'].read(), b'checksummed'))
 check('foreign host', lambda: fetch(URL + '/', headers={'Host': 'evil.example'}), 'not allowed')
 print('failed:', failed)
