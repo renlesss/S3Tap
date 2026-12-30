@@ -1,4 +1,4 @@
-package main
+package tap
 
 import (
 	_ "embed"
@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -21,11 +22,13 @@ type entry struct {
 	Bytes              int64
 	Millis             float64
 	Error              *authError `json:",omitempty"`
+	Curl               string
 }
 
 type inspector struct {
 	mu      sync.Mutex
 	entries []entry
+	region  string
 }
 
 type recorder struct {
@@ -39,17 +42,19 @@ func (r *recorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// wrap logs and records each request. Query strings are never kept.
+// wrap logs and records each request. Signatures and credentials are not kept
+// in the curl command.
 func (in *inspector) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start, size := time.Now(), max(r.ContentLength, 0)
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+		curl := curlCommand(r, in.region) // before handlers rewrite the headers
 		next.ServeHTTP(rec, r)
 		took := time.Since(start)
 		log.Printf("%-6s %s %d in=%dB %s", r.Method, r.URL.EscapedPath(), rec.status, size, took.Round(time.Microsecond))
 		in.mu.Lock()
 		defer in.mu.Unlock()
-		in.entries = append(in.entries, entry{start.Format("15:04:05"), r.Method, r.URL.EscapedPath(), rec.status, size, float64(took.Microseconds()) / 1000, rec.failure})
+		in.entries = append(in.entries, entry{start.Format("15:04:05"), r.Method, r.URL.EscapedPath(), rec.status, size, float64(took.Microseconds()) / 1000, rec.failure, curl})
 		if len(in.entries) > 200 {
 			in.entries = in.entries[1:]
 		}
@@ -81,11 +86,11 @@ func (in *inspector) ui(files http.Handler) http.Handler {
 }
 
 // chaos delays every request and fails a share of them.
-func chaos(next http.Handler, latency time.Duration, rate float64) http.Handler {
+func chaos(next http.Handler, latency time.Duration, rate float64, match *regexp.Regexp) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(latency)
-		if rand.Float64() < rate {
-			reject(w, http.StatusServiceUnavailable, &authError{Code: "SlowDown", Message: "Simulated failure (-fail-rate)."})
+		if (match == nil || match.MatchString(r.Method+" "+r.URL.RequestURI())) && rand.Float64() < rate {
+			reject(w, http.StatusServiceUnavailable, &authError{Code: "SlowDown", Message: "Simulated failure (-fail-rate or -fail-match)."})
 			return
 		}
 		next.ServeHTTP(w, r)

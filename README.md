@@ -42,8 +42,26 @@ Unsupported features (bucket policy, CORS rules, lifecycle, encryption, object l
 | `-access-key`, `-secret-key` | `test` | Credentials |
 | `-bucket` | | Buckets to create at startup, comma separated |
 | `-cors-origin` | | Extra browser origins allowed, comma separated; localhost is always allowed |
+| `-memory` | off | Keep objects in memory, write nothing to disk |
+| `-region` | any | Refuse requests signed for another region |
+| `-fail-match` | | Fail only requests matching this regexp on `METHOD /path?query`, e.g. `partNumber=2` or `^DELETE ` |
 | `-latency` | `0` | Delay per request, e.g. `500ms` |
 | `-fail-rate` | `0` | Share of requests failed with 503, 0 to 1 |
+
+## In Go tests
+
+```go
+s, _ := tap.New(tap.Options{Buckets: []string{"demo"}}) // in memory, credentials test/test
+ts := httptest.NewServer(s.S3())
+defer ts.Close()
+// point your client at ts.URL, then inspect s.Requests()
+```
+
+Import `github.com/renlesss/S3Tap/tap`.
+
+## Request log
+
+The web UI can filter to errors, export the log as JSON and copy a request as a `curl` command. The command reads credentials from the environment and needs the body in `BODY_FILE`.
 
 ## Tests
 

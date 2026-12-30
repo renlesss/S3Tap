@@ -8,52 +8,45 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/johannesboyne/gofakes3"
-	"github.com/johannesboyne/gofakes3/backend/s3afero"
+	"github.com/renlesss/S3Tap/tap"
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:9000", "S3 listen address (loopback only)")
-	uiAddr := flag.String("ui", "127.0.0.1:9001", "inspector address (loopback only, empty to disable)")
-	data := flag.String("data", "./s3tap-data", "data directory")
-	accessKey := flag.String("access-key", "test", "access key")
-	secret := flag.String("secret-key", "test", "secret key")
-	latency := flag.Duration("latency", 0, "delay added to every request, e.g. 500ms")
-	failRate := flag.Float64("fail-rate", 0, "share of requests to fail with 503, 0 to 1")
+	var o tap.Options
+	flag.StringVar(&o.S3Addr, "addr", "127.0.0.1:9000", "S3 listen address (loopback only)")
+	flag.StringVar(&o.UIAddr, "ui", "127.0.0.1:9001", "web UI address (loopback only, empty to disable)")
+	flag.StringVar(&o.Data, "data", "./s3tap-data", "data directory")
+	memory := flag.Bool("memory", false, "keep objects in memory, nothing is written to -data")
+	flag.StringVar(&o.AccessKey, "access-key", "test", "access key")
+	flag.StringVar(&o.SecretKey, "secret-key", "test", "secret key")
+	flag.StringVar(&o.Region, "region", "", "refuse requests signed for another region (empty accepts any)")
+	flag.DurationVar(&o.Latency, "latency", 0, "delay added to every request, e.g. 500ms")
+	flag.Float64Var(&o.FailRate, "fail-rate", 0, "share of requests to fail with 503, 0 to 1")
+	flag.StringVar(&o.FailMatch, "fail-match", "", `only fail requests matching this regexp on "METHOD /path?query"`)
 	buckets := flag.String("bucket", "", "buckets to create at startup, comma separated")
 	origins := flag.String("cors-origin", "", "extra web origins allowed to call S3Tap, comma separated (localhost is always allowed)")
 	flag.Parse()
 
-	if !isLoopback(*addr) || (*uiAddr != "" && !isLoopback(*uiAddr)) {
-		log.Fatalf("-addr %q, -ui %q: S3Tap only listens on loopback addresses", *addr, *uiAddr)
+	if !isLoopback(o.S3Addr) || (o.UIAddr != "" && !isLoopback(o.UIAddr)) {
+		log.Fatalf("-addr %q, -ui %q: S3Tap only listens on loopback addresses", o.S3Addr, o.UIAddr)
 	}
-	fs, err := s3afero.FsPath(*data, s3afero.FsPathCreateAll)
+	o.Buckets, o.CORSOrigins = list(*buckets), list(*origins)
+	where := o.Data
+	if *memory {
+		o.Data, where = "", "memory"
+	} else if o.Data == "" {
+		log.Fatal("-data is empty; use -memory to keep objects in memory")
+	}
+	server, err := tap.New(o)
 	if err != nil {
-		log.Fatalf("data directory: %v", err)
+		log.Fatal(err)
 	}
-	backend, err := s3afero.MultiBucket(fs)
-	if err != nil {
-		log.Fatalf("storage: %v", err)
+	if o.UIAddr != "" {
+		log.Printf("web UI on http://%s", o.UIAddr)
+		go func() { log.Fatal(http.ListenAndServe(o.UIAddr, server.UI())) }()
 	}
-
-	for _, name := range list(*buckets) {
-		exists, err := backend.BucketExists(name)
-		if err == nil && !exists {
-			err = backend.CreateBucket(name)
-		}
-		if err != nil {
-			log.Fatalf("bucket %q: %v", name, err)
-		}
-	}
-
-	in := &inspector{}
-	s3 := requireSignature(guard(gofakes3.New(backend).Server()), *accessKey, *secret)
-	if *uiAddr != "" {
-		log.Printf("web UI on http://%s", *uiAddr)
-		go func() { log.Fatal(http.ListenAndServe(*uiAddr, in.ui(browse(backend, *addr, *accessKey, *secret)))) }()
-	}
-	log.Printf("S3Tap on http://%s (data: %s)", *addr, *data)
-	log.Fatal(http.ListenAndServe(*addr, in.wrap(cors(chaos(pointToUI(s3, *uiAddr), *latency, *failRate), list(*origins)))))
+	log.Printf("S3Tap on http://%s (data: %s)", o.S3Addr, where)
+	log.Fatal(http.ListenAndServe(o.S3Addr, server.S3()))
 }
 
 // isLoopback reports whether addr is host:port on this machine only.

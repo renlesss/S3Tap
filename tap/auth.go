@@ -1,14 +1,29 @@
-package main
+package tap
 
 import (
 	"encoding/xml"
 	"log"
 	"net/http"
+	"strings"
 )
 
-func requireSignature(next http.Handler, accessKey, secret string) http.Handler {
+func requireSignature(next http.Handler, accessKey, secret, region string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Header.Get("Authorization") == "" &&
+			strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			reject(w, http.StatusNotImplemented, &authError{Code: "NotImplemented",
+				Message: "Presigned POST (browser form upload) is not supported.",
+				Hint:    "Use a presigned PUT URL instead."})
+			return
+		}
 		s, fail := verify(r, accessKey, secret)
+		if fail == nil && region != "" {
+			if parts := strings.Split(s.scope, "/"); parts[1] != region {
+				fail = &authError{Code: "AuthorizationHeaderMalformed",
+					Message: "The request is signed for region " + parts[1] + ".",
+					Hint:    "S3Tap was started with -region " + region + ". Set the same region in your client."}
+			}
+		}
 		if fail == nil {
 			cleanup, bodyFail := checkBody(r, s)
 			defer cleanup()
@@ -46,6 +61,8 @@ func statusFor(code string) int {
 	switch code {
 	case "IncompleteBody", "InvalidRequest", "XAmzContentSHA256Mismatch", "AuthorizationHeaderMalformed", "AuthorizationQueryParametersError":
 		return http.StatusBadRequest
+	case "NotImplemented":
+		return http.StatusNotImplemented
 	case "InternalError":
 		return http.StatusInternalServerError
 	}
