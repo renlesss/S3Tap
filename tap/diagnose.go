@@ -36,6 +36,7 @@ func diagnose(r *http.Request, secret, date, scope, signature string) string {
 			mistakes = append(mistakes, mistake{hint, func(p *parts) { p.path = value }})
 		}
 	}
+	path(r.URL.EscapedPath(), "Your client signed the path exactly as it was sent. Sign it URL-encoded: everything except letters, digits and - . _ ~ / becomes %XX (= is %3D, + is %2B, ( is %28).")
 	path(strings.ReplaceAll(base.path, "%", "%25"), "Your client URL-encoded the path twice. S3 expects it encoded once.")
 	path(r.URL.Path, "Your client signed the path without URL-encoding it.")
 	if trimmed, ok := strings.CutSuffix(base.path, "/"); ok && trimmed != "" {

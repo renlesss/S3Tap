@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"strings"
 	"time"
 
 	"github.com/johannesboyne/gofakes3"
@@ -61,11 +60,7 @@ func edit(mux *http.ServeMux, backend gofakes3.Backend, s3Addr, accessKey, secre
 func presign(s3Addr, accessKey, secret, bucket, key string, now time.Time) string {
 	date := now.Format("20060102T150405Z")
 	scope := date[:8] + "/us-east-1/s3/aws4_request"
-	segments := strings.Split(bucket+"/"+key, "/")
-	for i, s := range segments {
-		segments[i] = encode(s)
-	}
-	objectPath := "/" + strings.Join(segments, "/")
+	objectPath := encodePath("/" + bucket + "/" + key)
 	query := canonicalQuery(url.Values{
 		"X-Amz-Algorithm":     {"AWS4-HMAC-SHA256"},
 		"X-Amz-Credential":    {accessKey + "/" + scope},

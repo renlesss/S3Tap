@@ -22,7 +22,7 @@ type parts struct {
 }
 
 func requestParts(r *http.Request) parts {
-	p := parts{r.Method, r.URL.EscapedPath(), canonicalQuery(signedQuery(r)), payloadHash(r), signedHeaders(r), map[string]string{}}
+	p := parts{r.Method, encodePath(r.URL.Path), canonicalQuery(signedQuery(r)), payloadHash(r), signedHeaders(r), map[string]string{}}
 	for _, name := range p.names {
 		p.headers[name] = headerValue(r, name)
 	}
@@ -60,6 +60,17 @@ func headerValue(r *http.Request, name string) string {
 	}
 	joined := strings.Join(r.Header.Values(name), ",")
 	return strings.Join(strings.Fields(joined), " ")
+}
+
+// encodePath encodes a decoded path the AWS way: everything except letters,
+// digits, - . _ ~ and the slashes between segments. The path as sent is not
+// trusted, because clients may leave characters such as = + ( ) unencoded.
+func encodePath(path string) string {
+	segments := strings.Split(path, "/")
+	for i, s := range segments {
+		segments[i] = encode(s)
+	}
+	return strings.Join(segments, "/")
 }
 
 // canonicalQuery sorts parameters by name and encodes them the AWS way.

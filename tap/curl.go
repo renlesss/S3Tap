@@ -17,7 +17,7 @@ func curlCommand(r *http.Request, region string) string {
 			q.Del(name)
 		}
 	}
-	target := "http://" + r.Host + r.URL.EscapedPath()
+	target := "http://" + r.Host + encodePath(r.URL.Path)
 	if len(q) > 0 {
 		target += "?" + canonicalQuery(q)
 	}

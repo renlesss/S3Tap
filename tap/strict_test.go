@@ -67,3 +67,27 @@ func TestUnsignedAmzHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestPathEncoding(t *testing.T) {
+	do := strictServer(t)
+	const encoded = "/demo/a%3Db%2Bc%28d%29"
+	// Sent raw or encoded, the client must sign the encoded form.
+	for _, target := range []string{"/demo/a=b+c(d)", encoded} {
+		if code, body := do(signedPut(target, encoded, "hi", nil, nil)); code != 200 {
+			t.Errorf("%s signed encoded: %d %s", target, code, body)
+		}
+	}
+	code, body := do(signedPut("/demo/a=b+c(d)", "/demo/a=b+c(d)", "hi", nil, nil))
+	if code != 403 || !strings.Contains(body, "exactly as it was sent") {
+		t.Errorf("signed raw: %d %s", code, body)
+	}
+	// The older path hints still work.
+	for signed, want := range map[string]string{"/demo/a%253Db": "twice", "/demo/a=b": "without URL-encoding", "/demo/a%3Db/": "trailing slash"} {
+		if _, body := do(signedPut("/demo/a%3Db", signed, "hi", nil, nil)); !strings.Contains(body, want) {
+			t.Errorf("signed %s: want %q in %s", signed, want, body)
+		}
+	}
+	if _, body := do(signedPut("/demo/a%20b", "/demo/a b", "hi", nil, nil)); !strings.Contains(body, "without URL-encoding") {
+		t.Errorf("unencoded path: %s", body)
+	}
+}
