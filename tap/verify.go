@@ -32,6 +32,9 @@ func verify(r *http.Request, accessKey, secret string) (*signing, *authError) {
 	if !presigned {
 		auth := r.Header.Get("Authorization")
 		if auth == "" {
+			if q.Has("AWSAccessKeyId") {
+				return fail("AccessDenied", "This presigned URL uses Signature Version 2, which is not supported. Set your client to SigV4 (AWS CLI: aws configure set default.s3.signature_version s3v4; boto3: Config(signature_version=\"s3v4\")).")
+			}
 			return fail("AccessDenied", "The request is not signed: no Authorization header or presigned query.")
 		}
 		if !strings.HasPrefix(auth, "AWS4-HMAC-SHA256 ") {

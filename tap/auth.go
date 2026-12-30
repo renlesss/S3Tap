@@ -48,12 +48,17 @@ func reject(w http.ResponseWriter, status int, e *authError) {
 	if e.CanonicalRequest != "" {
 		log.Printf("--- canonical request:\n%s\n--- string to sign:\n%s", e.CanonicalRequest, e.StringToSign)
 	}
+	// Most clients print only Message, so the hint has to be part of it.
+	body := *e
+	if body.Hint != "" {
+		body.Message += " Hint: " + body.Hint
+	}
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(status)
 	xml.NewEncoder(w).Encode(struct {
 		XMLName xml.Name `xml:"Error"`
 		authError
-	}{authError: *e})
+	}{authError: body})
 }
 
 // statusFor matches the HTTP status AWS uses for each error code.
