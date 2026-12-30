@@ -92,7 +92,7 @@ func diagnose(r *http.Request, secret, date, scope, signature string) string {
 			return m.hint
 		}
 	}
-	return "None of the common mistakes reproduces your signature. The most likely cause is a wrong secret key."
+	return "None of the common mistakes reproduces your signature, so S3Tap cannot tell why. Compare CanonicalRequest and StringToSign with the ones your client built: the first line that differs is what changed after signing. If both are identical, the secret key is wrong."
 }
 
 // plusQuery is canonicalQuery with the form encoding of spaces.

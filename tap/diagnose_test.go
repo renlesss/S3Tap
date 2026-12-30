@@ -23,7 +23,7 @@ func TestHints(t *testing.T) {
 		{"unsorted query", "/b?b=2&a=1", "test", "sort", func(p *parts) { p.query = "b=2&a=1" }},
 		{"plus", "/b?prefix=a%20b", "test", "+ instead", func(p *parts) { p.query = "prefix=a+b" }},
 		{"host port", "/b", "test", "without the port", func(p *parts) { p.headers["host"] = "127.0.0.1" }},
-		{"wrong secret", "/b", "other", "wrong secret key", func(*parts) {}},
+		{"wrong secret", "/b", "other", "cannot tell why", func(*parts) {}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

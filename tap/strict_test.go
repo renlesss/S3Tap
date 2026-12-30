@@ -124,3 +124,12 @@ func TestChecksum(t *testing.T) {
 		t.Errorf("unknown algorithm: %d %s", code, body)
 	}
 }
+
+// A request that differs in a way no hint covers must not be blamed on the key.
+func TestUnexplainedMismatch(t *testing.T) {
+	r := signedPut("/demo/k", "/demo/other", "hi", nil, nil)
+	_, body := strictServer(t)(r)
+	if !strings.Contains(body, "cannot tell why") || strings.Contains(body, "likely") {
+		t.Error(body)
+	}
+}

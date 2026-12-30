@@ -80,7 +80,7 @@ func verify(r *http.Request, accessKey, secret string) (*signing, *authError) {
 	if !hmac.Equal([]byte(hex.EncodeToString(sign(key, stringToSign))), []byte(signature)) {
 		return nil, &authError{
 			Code:             "SignatureDoesNotMatch",
-			Message:          "Signature differs. Compare these with your client's; if they match, the secret key is wrong.",
+			Message:          "The signature does not match the one S3Tap computed for this request.",
 			Hint:             diagnose(r, secret, date, scope, signature),
 			StringToSign:     stringToSign,
 			CanonicalRequest: canonical,
