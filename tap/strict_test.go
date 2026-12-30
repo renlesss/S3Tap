@@ -1,0 +1,69 @@
+package tap
+
+import (
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// signedPut signs a PUT the way a client would: signedPath goes into the
+// canonical request, and every header in signed is listed in SignedHeaders.
+// Headers in unsigned are added after signing.
+func signedPut(target, signedPath, body string, signed, unsigned map[string]string) *http.Request {
+	r := httptest.NewRequest("PUT", "http://127.0.0.1:9000"+target, strings.NewReader(body))
+	r.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	date := time.Now().UTC().Format("20060102T150405Z")
+	scope := date[:8] + "/us-east-1/s3/aws4_request"
+	headers := map[string]string{"host": r.Host, "x-amz-date": date, "x-amz-content-sha256": "UNSIGNED-PAYLOAD"}
+	for name, value := range signed {
+		headers[name] = value
+	}
+	var names []string
+	for name, value := range headers {
+		names = append(names, name)
+		if name != "host" {
+			r.Header.Set(name, value)
+		}
+	}
+	slices.Sort(names)
+	canonical := parts{"PUT", signedPath, canonicalQuery(r.URL.Query()), headers["x-amz-content-sha256"], names, headers}.canonical()
+	signature := hex.EncodeToString(sign(signingKey("test", scope), stringToSign(date, scope, canonical)))
+	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/"+scope+", SignedHeaders="+strings.Join(names, ";")+", Signature="+signature)
+	for name, value := range unsigned {
+		r.Header.Set(name, value)
+	}
+	return r
+}
+
+func strictServer(t *testing.T) func(*http.Request) (int, string) {
+	t.Helper()
+	s, err := New(Options{Buckets: []string{"demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(r *http.Request) (int, string) {
+		w := httptest.NewRecorder()
+		s.S3().ServeHTTP(w, r)
+		body, _ := io.ReadAll(w.Result().Body)
+		return w.Code, string(body)
+	}
+}
+
+func TestUnsignedAmzHeader(t *testing.T) {
+	do := strictServer(t)
+	for _, name := range []string{"x-amz-meta-owner", "x-amz-acl", "x-amz-copy-source"} {
+		code, body := do(signedPut("/demo/k", "/demo/k", "hi", nil, map[string]string{name: "demo/other"}))
+		if code != 403 || !strings.Contains(body, name) {
+			t.Errorf("unsigned %s: %d %s", name, code, body)
+		}
+		if code, body := do(signedPut("/demo/k", "/demo/k", "hi", map[string]string{"x-amz-meta-owner": "me"}, nil)); code != 200 {
+			t.Errorf("signed header: %d %s", code, body)
+		}
+	}
+}

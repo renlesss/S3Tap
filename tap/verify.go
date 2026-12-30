@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,7 +86,30 @@ func verify(r *http.Request, accessKey, secret string) (*signing, *authError) {
 			CanonicalRequest: canonical,
 		}
 	}
+	// Checked after the signature, so that a wrong signature is diagnosed first.
+	if names := unsignedHeaders(r); len(names) > 0 {
+		list := strings.Join(names, ", ")
+		return nil, &authError{Code: "AccessDenied", Message: "These headers were sent but not signed: " + list + ".",
+			Hint: "Add " + list + " to SignedHeaders, or create the presigned URL with them. If a proxy adds them, stop it from doing that."}
+	}
 	return &signing{key, date, scope, signature}, nil
+}
+
+// unsignedHeaders lists the x-amz-* headers the signature does not cover.
+// Anyone holding a presigned URL could otherwise add metadata, an ACL or a copy
+// source. X-Amz-Date and X-Amz-Content-Sha256 are part of what is signed even
+// when SignedHeaders leaves them out.
+func unsignedHeaders(r *http.Request) []string {
+	signed := signedHeaders(r)
+	var names []string
+	for name := range r.Header {
+		name = strings.ToLower(name)
+		if strings.HasPrefix(name, "x-amz-") && name != "x-amz-date" && name != "x-amz-content-sha256" && !slices.Contains(signed, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 func stringToSign(date, scope, canonical string) string {
