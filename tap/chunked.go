@@ -37,7 +37,11 @@ const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b
 // temporary file so storage only ever sees verified, decoded bytes.
 func checkBody(r *http.Request, s *signing) (func(), *authError) {
 	declared := payloadHash(r)
-	if declared == "UNSIGNED-PAYLOAD" {
+	sums, fail := bodyChecksums(r)
+	if fail != nil {
+		return func() {}, fail
+	}
+	if declared == "UNSIGNED-PAYLOAD" && len(sums) == 0 {
 		return func() {}, nil
 	}
 	f, err := os.CreateTemp("", "s3tap-*")
@@ -49,16 +53,26 @@ func checkBody(r *http.Request, s *signing) (func(), *authError) {
 		return cleanup, &authError{Code: code, Message: msg}
 	}
 	hash := sha256.New()
-	out := io.MultiWriter(f, hash)
+	writers := []io.Writer{f, hash}
+	for _, c := range sums {
+		writers = append(writers, c.hash)
+	}
+	out := io.MultiWriter(writers...)
 	var n int64
 	chunked := strings.HasPrefix(declared, "STREAMING-")
 	if chunked {
-		n, err = decodeChunks(out, r.Body, s, strings.HasPrefix(declared, "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"))
+		var trailers map[string]string
+		n, trailers, err = decodeChunks(out, r.Body, s, strings.HasPrefix(declared, "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"))
 		if err != nil {
 			return bad(chunkErrorCode(err), "Chunked upload: "+err.Error())
 		}
 		if strconv.FormatInt(n, 10) != r.Header.Get("X-Amz-Decoded-Content-Length") {
 			return bad("IncompleteBody", "Decoded size differs from X-Amz-Decoded-Content-Length.")
+		}
+		for _, c := range sums {
+			if c.trailer {
+				c.want = trailers[c.name]
+			}
 		}
 		r.Header.Set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD")
 		r.Header.Del("Content-Encoding")
@@ -66,8 +80,13 @@ func checkBody(r *http.Request, s *signing) (func(), *authError) {
 		if n, err = io.Copy(out, r.Body); err != nil {
 			return bad("IncompleteBody", err.Error())
 		}
-		if got := hex.EncodeToString(hash.Sum(nil)); got != declared {
+		if got := hex.EncodeToString(hash.Sum(nil)); declared != "UNSIGNED-PAYLOAD" && got != declared {
 			return bad("XAmzContentSHA256Mismatch", "Body hashes to "+got+" but the request signed "+declared+".")
+		}
+	}
+	for _, c := range sums {
+		if fail := c.verify(); fail != nil {
+			return cleanup, fail
 		}
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -79,42 +98,48 @@ func checkBody(r *http.Request, s *signing) (func(), *authError) {
 }
 
 // decodeChunks strips aws-chunked framing and, if signed, checks every chunk.
-func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total int64, err error) {
+// It returns the trailing headers with lower-cased names.
+func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total int64, trailers map[string]string, err error) {
 	in := bufio.NewReader(body)
 	previous := s.signature
 	for {
 		line, err := in.ReadString('\n')
 		if err != nil {
-			return total, errors.New("truncated chunk header")
+			return total, nil, errors.New("truncated chunk header")
 		}
 		sizeText, signature, _ := strings.Cut(strings.TrimSpace(line), ";chunk-signature=")
 		size, err := strconv.ParseInt(sizeText, 16, 64)
 		if err != nil || size < 0 || size > 64<<20 {
-			return total, fmt.Errorf("%w: bad chunk size", errChunkFormat)
+			return total, nil, fmt.Errorf("%w: bad chunk size", errChunkFormat)
 		}
 		data := make([]byte, size)
 		if _, err := io.ReadFull(in, data); err != nil {
-			return total, errors.New("truncated chunk")
+			return total, nil, errors.New("truncated chunk")
 		}
 		if signed {
 			sum := sha256.Sum256(data)
 			want := hex.EncodeToString(sign(s.key, "AWS4-HMAC-SHA256-PAYLOAD\n"+s.date+"\n"+s.scope+"\n"+previous+"\n"+emptyHash+"\n"+hex.EncodeToString(sum[:])))
 			if signature != want {
-				return total, errChunkSignature
+				return total, nil, errChunkSignature
 			}
 			previous = want
 		}
 		if size == 0 {
-			// Trailing checksum headers are consumed, not verified.
-			_, err = io.Copy(io.Discard, in)
-			return total, err
+			rest, err := io.ReadAll(io.LimitReader(in, 16<<10))
+			trailers = map[string]string{}
+			for _, line := range strings.Split(string(rest), "\n") {
+				if name, value, ok := strings.Cut(line, ":"); ok {
+					trailers[strings.ToLower(strings.TrimSpace(name))] = strings.TrimSpace(value)
+				}
+			}
+			return total, trailers, err
 		}
 		if _, err := out.Write(data); err != nil {
-			return total, fmt.Errorf("%w: %v", errStore, err)
+			return total, nil, fmt.Errorf("%w: %v", errStore, err)
 		}
 		total += size
 		if end, err := in.ReadString('\n'); err != nil || end != "\r\n" {
-			return total, fmt.Errorf("%w: missing chunk terminator", errChunkFormat)
+			return total, nil, fmt.Errorf("%w: missing chunk terminator", errChunkFormat)
 		}
 	}
 }

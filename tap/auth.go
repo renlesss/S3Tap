@@ -64,7 +64,7 @@ func reject(w http.ResponseWriter, status int, e *authError) {
 // statusFor matches the HTTP status AWS uses for each error code.
 func statusFor(code string) int {
 	switch code {
-	case "IncompleteBody", "InvalidRequest", "XAmzContentSHA256Mismatch", "AuthorizationHeaderMalformed", "AuthorizationQueryParametersError":
+	case "BadDigest", "IncompleteBody", "InvalidRequest", "XAmzContentSHA256Mismatch", "AuthorizationHeaderMalformed", "AuthorizationQueryParametersError":
 		return http.StatusBadRequest
 	case "NotImplemented":
 		return http.StatusNotImplemented

@@ -91,3 +91,36 @@ func TestPathEncoding(t *testing.T) {
 		t.Errorf("unencoded path: %s", body)
 	}
 }
+
+func TestChecksum(t *testing.T) {
+	do := strictServer(t)
+	const good, bad = "NhCmhg==", "AAAAAA==" // CRC32 of "hello" is good
+	header := func(value string) (int, string) {
+		return do(signedPut("/demo/k", "/demo/k", "hello", map[string]string{"x-amz-checksum-crc32": value}, nil))
+	}
+	trailer := func(lines string) (int, string) {
+		body := "5\r\nhello\r\n0\r\n" + lines + "\r\n"
+		return do(signedPut("/demo/k", "/demo/k", body, map[string]string{
+			"x-amz-content-sha256": "STREAMING-UNSIGNED-PAYLOAD-TRAILER", "x-amz-decoded-content-length": "5",
+			"x-amz-trailer": "x-amz-checksum-crc32", "content-encoding": "aws-chunked"}, nil))
+	}
+	if code, body := header(good); code != 200 {
+		t.Errorf("good header: %d %s", code, body)
+	}
+	if code, body := header(bad); code != 400 || !strings.Contains(body, "BadDigest") {
+		t.Errorf("bad header: %d %s", code, body)
+	}
+	if code, body := trailer("x-amz-checksum-crc32:" + good + "\r\n"); code != 200 {
+		t.Errorf("good trailer: %d %s", code, body)
+	}
+	if code, body := trailer("x-amz-checksum-crc32:" + bad + "\r\n"); code != 400 || !strings.Contains(body, "BadDigest") {
+		t.Errorf("bad trailer: %d %s", code, body)
+	}
+	if code, body := trailer(""); code != 400 {
+		t.Errorf("missing trailer: %d %s", code, body)
+	}
+	code, body := do(signedPut("/demo/k", "/demo/k", "hello", map[string]string{"x-amz-checksum-new": bad}, nil))
+	if code != 501 {
+		t.Errorf("unknown algorithm: %d %s", code, body)
+	}
+}

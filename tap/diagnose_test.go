@@ -44,7 +44,7 @@ func TestHints(t *testing.T) {
 
 func TestChunkErrorCodes(t *testing.T) {
 	for body, want := range map[string]string{"5\r\nhe": "IncompleteBody", "zz\r\n": "InvalidRequest", "1\r\nab\r\n": "InvalidRequest"} {
-		_, err := decodeChunks(io.Discard, strings.NewReader(body), &signing{}, false)
+		_, _, err := decodeChunks(io.Discard, strings.NewReader(body), &signing{}, false)
 		if err == nil || chunkErrorCode(err) != want {
 			t.Errorf("%q: got %v, want %s", body, err, want)
 		}
