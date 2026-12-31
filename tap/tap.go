@@ -88,7 +88,7 @@ func New(o Options) (*Server, error) {
 	s3 = chaos(pointToUI(s3, o.UIAddr), o.Latency, o.FailRate, match)
 	return &Server{
 		s3:  in.wrap(cors(s3, slices.Clone(o.CORSOrigins))),
-		ui:  in.ui(browse(backend, o.S3Addr, o.AccessKey, o.SecretKey)),
+		ui:  in.ui(browse(backend, o.S3Addr, o.AccessKey, o.SecretKey, o.Region)),
 		log: in,
 	}, nil
 }

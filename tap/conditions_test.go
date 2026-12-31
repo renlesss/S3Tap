@@ -27,7 +27,7 @@ func TestReadConditions(t *testing.T) {
 			if res, body := do(signedPut("/demo/k", "/demo/k", "hello", nil, nil)); res.StatusCode != 200 {
 				t.Fatal(body)
 			}
-			url := presign(strings.TrimPrefix(ts.URL, "http://"), "test", "test", "demo", "k", time.Now().UTC())
+			url := presign(strings.TrimPrefix(ts.URL, "http://"), "test", "test", "", "demo", "k", time.Now().UTC())
 			// presign signs a GET, so HEAD goes through the handler with its own signature.
 			get := func(headers map[string]string) (*http.Response, string) {
 				r, _ := http.NewRequest("GET", url, nil)

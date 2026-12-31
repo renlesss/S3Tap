@@ -14,7 +14,7 @@ import (
 const linkLifetime = "3600"
 
 // edit adds upload, delete and presigned links to the UI's file API.
-func edit(mux *http.ServeMux, backend gofakes3.Backend, s3Addr, accessKey, secret string) {
+func edit(mux *http.ServeMux, backend gofakes3.Backend, s3Addr, accessKey, secret, region string) {
 	handle := func(pattern string, f func(w http.ResponseWriter, r *http.Request, bucket, key string) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			// Other web pages can send requests to loopback. A custom header
@@ -51,15 +51,18 @@ func edit(mux *http.ServeMux, backend gofakes3.Backend, s3Addr, accessKey, secre
 		return err
 	})
 	handle("GET /api/presign", func(w http.ResponseWriter, r *http.Request, bucket, key string) error {
-		writeJSON(w, presign(s3Addr, accessKey, secret, bucket, key, time.Now().UTC()))
+		writeJSON(w, presign(s3Addr, accessKey, secret, region, bucket, key, time.Now().UTC()))
 		return nil
 	})
 }
 
 // presign returns a GET URL for the object, valid for linkLifetime seconds.
-func presign(s3Addr, accessKey, secret, bucket, key string, now time.Time) string {
+func presign(s3Addr, accessKey, secret, region, bucket, key string, now time.Time) string {
+	if region == "" {
+		region = "us-east-1"
+	}
 	date := now.Format("20060102T150405Z")
-	scope := date[:8] + "/us-east-1/s3/aws4_request"
+	scope := date[:8] + "/" + region + "/s3/aws4_request"
 	objectPath := encodePath("/" + bucket + "/" + key)
 	query := canonicalQuery(url.Values{
 		"X-Amz-Algorithm":     {"AWS4-HMAC-SHA256"},

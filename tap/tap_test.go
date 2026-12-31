@@ -26,7 +26,7 @@ func TestServer(t *testing.T) {
 		res.Body.Close()
 		return res.StatusCode
 	}
-	if code := get(presign(host, "test", "test", "demo", "nothing", time.Now().UTC())); code != 404 {
+	if code := get(presign(host, "test", "test", "", "demo", "nothing", time.Now().UTC())); code != 404 {
 		t.Errorf("signed GET of a missing key: %d", code)
 	}
 	if code := get(ts.URL + "/demo/k?partNumber=2"); code != 503 {
@@ -54,7 +54,7 @@ func TestRegion(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	// presign signs for us-east-1.
-	s.S3().ServeHTTP(w, httptest.NewRequest("GET", presign("127.0.0.1:9000", "test", "test", "demo", "k", time.Now().UTC()), nil))
+	s.S3().ServeHTTP(w, httptest.NewRequest("GET", presign("127.0.0.1:9000", "test", "test", "", "demo", "k", time.Now().UTC()), nil))
 	if w.Code != 400 || !strings.Contains(w.Body.String(), "eu-west-1") {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}

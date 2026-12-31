@@ -3,12 +3,14 @@ package tap
 import (
 	"encoding/json"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -216,4 +218,84 @@ func TestRefusedProtections(t *testing.T) {
 		}
 		c.ok("PUT", "/unlocked", "", map[string]string{"x-amz-bucket-object-lock-enabled": "false"})
 	})
+}
+
+func TestDeleteObjectsETag(t *testing.T) {
+	stores(t, func(t *testing.T, data string) {
+		c := newClient(t, Options{Data: data})
+		put := func(key, body string) string {
+			return c.ok("PUT", "/demo/"+key, body, nil).Header().Get("ETag")
+		}
+		exists := func(key string) bool { return c.do("HEAD", "/demo/"+key, "", nil).Code == 200 }
+		object := func(key, etag string) string {
+			return "<Object><Key>" + key + "</Key><ETag>" + etag + "</ETag></Object>"
+		}
+		remove := func(objects string) string {
+			return c.ok("POST", "/demo?delete=", "<Delete>"+objects+"</Delete>", nil).Body.String()
+		}
+
+		etag := put("kept", "1")
+		put("plain", "1")
+		put("quoted", "1")
+		put("bare", "1")
+		put("star", "1")
+		body := remove(object("kept", `"nope"`) + "<Object><Key>plain</Key></Object>" + object("quoted", etag) +
+			object("bare", strings.Trim(etag, `"`)) + object("star", "*") + object("missing", etag))
+		for key, want := range map[string]bool{"kept": true, "plain": false, "quoted": false, "bare": false, "star": false} {
+			if exists(key) != want {
+				t.Errorf("%s exists: %v, want %v", key, !want, want)
+			}
+		}
+		for _, want := range []string{"<Key>kept</Key><Code>PreconditionFailed</Code>", "<Key>missing</Key><Code>NoSuchKey</Code>", "<Deleted><Key>plain</Key>"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("want %s in %s", want, body)
+			}
+		}
+		if body := remove("<Quiet>true</Quiet>" + object("kept", `"nope"`)); !strings.Contains(body, "PreconditionFailed") || !exists("kept") {
+			t.Errorf("only failures: %s", body)
+		}
+		for _, field := range []string{"<Size>9</Size>", "<LastModifiedTime>Mon, 01 Jan 2001 00:00:00 GMT</LastModifiedTime>"} {
+			w := c.do("POST", "/demo?delete=", "<Delete><Object><Key>kept</Key>"+field+"</Object></Delete>", nil)
+			if w.Code != 501 || !exists("kept") {
+				t.Errorf("%s: %d %s", field, w.Code, w.Body)
+			}
+		}
+
+		// A write between the check and the delete must survive.
+		for range 200 {
+			old := put("race", "old")
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				c.do("POST", "/demo?delete=", "<Delete>"+object("race", old)+"</Delete>", nil)
+			}()
+			go func() { defer wg.Done(); c.do("PUT", "/demo/race", "new", nil) }()
+			wg.Wait()
+			if w := c.do("GET", "/demo/race", "", nil); w.Body.String() != "new" {
+				t.Fatalf("a conditional delete removed a newer object: %d %s", w.Code, w.Body)
+			}
+		}
+	})
+}
+
+func TestLinkWithRegion(t *testing.T) {
+	c := newClient(t, Options{Region: "eu-west-1"})
+	ui := func(method, target, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://127.0.0.1:9001"+target, strings.NewReader(body))
+		r.Header.Set("X-S3tap", "1")
+		w := httptest.NewRecorder()
+		c.s.UI().ServeHTTP(w, r)
+		return w
+	}
+	ui("PUT", "/api/object?bucket=demo&key=a", "hi")
+	var link string
+	if err := json.Unmarshal(ui("GET", "/api/presign?bucket=demo&key=a", "").Body.Bytes(), &link); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	c.s.S3().ServeHTTP(w, httptest.NewRequest(http.MethodGet, link, nil))
+	if w.Code != 200 || w.Body.String() != "hi" {
+		t.Errorf("link: %d %s", w.Code, w.Body)
+	}
 }

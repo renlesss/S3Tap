@@ -33,13 +33,13 @@ func TestBrowse(t *testing.T) {
 		"/api/download?bucket=demo&key=dir%2Fb+c.txt": "hi",
 	} {
 		w := httptest.NewRecorder()
-		browse(backend, "", "", "").ServeHTTP(w, httptest.NewRequest("GET", url, nil))
+		browse(backend, "", "", "", "").ServeHTTP(w, httptest.NewRequest("GET", url, nil))
 		if got := strings.TrimSpace(w.Body.String()); w.Code != http.StatusOK || got != want {
 			t.Errorf("%s: %d %s, want %s", url, w.Code, got, want)
 		}
 	}
 	w := httptest.NewRecorder()
-	browse(backend, "", "", "").ServeHTTP(w, httptest.NewRequest("GET", "/api/download?bucket=demo&key=a.html", nil))
+	browse(backend, "", "", "", "").ServeHTTP(w, httptest.NewRequest("GET", "/api/download?bucket=demo&key=a.html", nil))
 	if !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment") || w.Header().Get("Content-Type") != "application/octet-stream" {
 		t.Errorf("HTML must download, got headers %v", w.Header())
 	}

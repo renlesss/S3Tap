@@ -24,9 +24,9 @@ type listing struct {
 
 // browse serves the file API of the web UI. Only the UI listener
 // mounts it, and it sends no CORS headers, so other web pages cannot read it.
-func browse(backend gofakes3.Backend, s3Addr, accessKey, secret string) http.Handler {
+func browse(backend gofakes3.Backend, s3Addr, accessKey, secret, region string) http.Handler {
 	mux := http.NewServeMux()
-	edit(mux, backend, s3Addr, accessKey, secret)
+	edit(mux, backend, s3Addr, accessKey, secret, region)
 	mux.HandleFunc("GET /api/buckets", func(w http.ResponseWriter, r *http.Request) {
 		buckets, err := backend.ListBuckets()
 		if err != nil {

@@ -22,7 +22,7 @@ func TestEdit(t *testing.T) {
 	if err := backend.CreateBucket("demo"); err != nil {
 		t.Fatal(err)
 	}
-	api := browse(backend, "127.0.0.1:9000", "test", "test")
+	api := browse(backend, "127.0.0.1:9000", "test", "test", "")
 	do := func(method, url, body string, header bool) int {
 		r := httptest.NewRequest(method, url, strings.NewReader(body))
 		if header {
@@ -52,7 +52,7 @@ func TestEdit(t *testing.T) {
 }
 
 func TestPresignVerifies(t *testing.T) {
-	link := presign("127.0.0.1:9000", "test", "test", "demo", "مجلد/a b+c #?.txt", time.Now().UTC())
+	link := presign("127.0.0.1:9000", "test", "test", "", "demo", "مجلد/a b+c #?.txt", time.Now().UTC())
 	if _, fail := verify(httptest.NewRequest("GET", link, nil), "test", "test"); fail != nil {
 		t.Fatalf("%s: %+v", link, fail)
 	}
