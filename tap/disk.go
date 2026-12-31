@@ -1,7 +1,9 @@
 package tap
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -70,6 +72,9 @@ func (d *disk) GetObject(bucket, key string, r *gofakes3.ObjectRangeRequest) (*g
 		return nil, gofakes3.KeyNotFound(key)
 	}
 	obj, err := d.MultiBucketBackend.GetObject(bucket, key, r)
+	if stray(err) {
+		return nil, gofakes3.KeyNotFound(key)
+	}
 	if obj != nil {
 		forget(obj.Metadata)
 	}
@@ -84,6 +89,9 @@ func (d *disk) HeadObject(bucket, key string) (*gofakes3.Object, error) {
 		return nil, gofakes3.KeyNotFound(key)
 	}
 	obj, err := d.MultiBucketBackend.HeadObject(bucket, key)
+	if stray(err) {
+		return nil, gofakes3.KeyNotFound(key)
+	}
 	if obj != nil {
 		forget(obj.Metadata)
 	}
@@ -115,7 +123,11 @@ func (d *disk) CopyObject(srcBucket, srcKey, dstBucket, dstKey string, meta map[
 	if err != nil {
 		return gofakes3.CopyObjectResult{}, err
 	}
-	return d.MultiBucketBackend.CopyObject(srcBucket, srcKey, dstBucket, dstKey, meta)
+	result, err := d.MultiBucketBackend.CopyObject(srcBucket, srcKey, dstBucket, dstKey, meta)
+	if stray(err) {
+		err = gofakes3.KeyNotFound(srcKey)
+	}
+	return result, err
 }
 
 func (d *disk) DeleteObject(bucket, key string) (gofakes3.ObjectDeleteResult, error) {
@@ -168,9 +180,71 @@ func (d *disk) prune(bucket, key string) {
 	}
 }
 
-// ListBucket adds the pagination the storage library does not implement.
+// stray reports a file S3Tap did not store, such as .DS_Store: the library
+// finds no metadata for it and fails with "file does not exist".
+func stray(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+// objects lists the stored objects that match prefix. The library cannot do
+// this: one stray file in the bucket makes its whole listing fail.
+func (d *disk) objects(bucket string, prefix *gofakes3.Prefix) (*gofakes3.ObjectList, error) {
+	if gofakes3.ValidateBucketName(bucket) != nil {
+		return nil, gofakes3.BucketNotFound(bucket)
+	}
+	if prefix == nil {
+		prefix = &gofakes3.Prefix{}
+	}
+	root := filepath.Join(d.root, bucket)
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return nil, gofakes3.BucketNotFound(bucket)
+	}
+	out, folders := gofakes3.NewObjectList(), map[string]bool{}
+	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // deleted while listing
+		}
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(root, file)
+		if err != nil {
+			return err
+		}
+		key := filepath.ToSlash(rel)
+		var match gofakes3.PrefixMatch
+		if !prefix.Match(key, &match) || match.CommonPrefix && folders[match.MatchedPart] {
+			return nil
+		}
+		obj, err := d.MultiBucketBackend.HeadObject(bucket, key)
+		if stray(err) || gofakes3.HasErrorCode(err, gofakes3.ErrNoSuchKey) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if match.CommonPrefix {
+			folders[match.MatchedPart] = true
+			out.AddPrefix(match.MatchedPart)
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil // deleted while listing
+		}
+		out.Add(&gofakes3.Content{Key: key, Size: obj.Size, ETag: gofakes3.FormatETag(obj.Hash), LastModified: gofakes3.NewContentTime(info.ModTime())})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// WalkDir visits "a/b" before "a-c"; S3 orders keys by their bytes.
+	slices.SortFunc(out.Contents, func(a, b *gofakes3.Content) int { return strings.Compare(a.Key, b.Key) })
+	slices.SortFunc(out.CommonPrefixes, func(a, b gofakes3.CommonPrefix) int { return strings.Compare(a.Prefix, b.Prefix) })
+	return out, nil
+}
+
+// ListBucket also adds the pagination the storage library does not implement.
 func (d *disk) ListBucket(bucket string, prefix *gofakes3.Prefix, page gofakes3.ListBucketPage) (*gofakes3.ObjectList, error) {
-	all, err := d.MultiBucketBackend.ListBucket(bucket, prefix, gofakes3.ListBucketPage{})
+	all, err := d.objects(bucket, prefix)
 	if err != nil || page.IsEmpty() {
 		return all, err
 	}

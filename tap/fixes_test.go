@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -117,4 +118,66 @@ func TestAuthHeadersNotStored(t *testing.T) {
 			t.Errorf("an old token was copied: %v", found)
 		}
 	})
+}
+
+var keyTags = regexp.MustCompile(`<Key>([^<]*)</Key>`)
+var prefixTags = regexp.MustCompile(`<CommonPrefixes>\s*<Prefix>([^<]*)</Prefix>`)
+
+func (c client) list(query string) (keys, prefixes []string) {
+	c.t.Helper()
+	body := c.ok("GET", "/demo?"+query, "", nil).Body.String()
+	for _, m := range keyTags.FindAllStringSubmatch(body, -1) {
+		keys = append(keys, m[1])
+	}
+	for _, m := range prefixTags.FindAllStringSubmatch(body, -1) {
+		prefixes = append(prefixes, m[1])
+	}
+	return keys, prefixes
+}
+
+func TestStrayFiles(t *testing.T) {
+	dir := t.TempDir()
+	c := newClient(t, Options{Data: dir})
+	for _, key := range []string{"a", "d/b", "d/.DS_Store-real", "e-f"} {
+		c.ok("PUT", "/demo/"+key, "1", nil)
+	}
+	for _, name := range []string{".DS_Store", "d/.DS_Store", "Thumbs.db", "junk/only.txt"} {
+		path := filepath.Join(dir, "buckets", "demo", filepath.FromSlash(name))
+		os.MkdirAll(filepath.Dir(path), 0o700)
+		if err := os.WriteFile(path, []byte("junk"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string][2][]string{
+		"":                     {{"a", "d/.DS_Store-real", "d/b", "e-f"}, nil},
+		"list-type=2":          {{"a", "d/.DS_Store-real", "d/b", "e-f"}, nil},
+		"delimiter=%2F":        {{"a", "e-f"}, {"d/"}},
+		"prefix=d%2F":          {{"d/.DS_Store-real", "d/b"}, nil},
+		"max-keys=1&marker=a":  {{"d/.DS_Store-real"}, nil},
+		"delimiter=-":          {{"a", "d/b"}, {"d/.DS_Store-", "e-"}},
+		"prefix=junk%2F":       {nil, nil},
+		"prefix=nothing%2Fyet": {nil, nil},
+	} {
+		keys, prefixes := c.list(query)
+		if !slices.Equal(keys, want[0]) || !slices.Equal(prefixes, want[1]) {
+			t.Errorf("%q: %q %q, want %q", query, keys, prefixes, want)
+		}
+	}
+	for _, method := range []string{"GET", "HEAD"} {
+		if w := c.do(method, "/demo/.DS_Store", "", nil); w.Code != 404 {
+			t.Errorf("%s stray file: %d %s", method, w.Code, w.Body)
+		}
+	}
+	if w := c.do("PUT", "/demo/copy", "", map[string]string{"x-amz-copy-source": "/demo/.DS_Store"}); w.Code != 404 {
+		t.Errorf("copy of stray file: %d %s", w.Code, w.Body)
+	}
+	ui := httptest.NewRecorder()
+	c.s.UI().ServeHTTP(ui, httptest.NewRequest("GET", "http://127.0.0.1:9001/api/objects?bucket=demo&prefix=", nil))
+	if ui.Code != 200 {
+		t.Errorf("UI list: %d %s", ui.Code, ui.Body)
+	}
+	c.ok("PUT", "/demo/.DS_Store", "uploaded", nil)
+	if keys, _ := c.list("prefix=.DS"); !slices.Equal(keys, []string{".DS_Store"}) {
+		t.Errorf("an uploaded .DS_Store is an object: %q", keys)
+	}
 }
