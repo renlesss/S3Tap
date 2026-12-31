@@ -181,3 +181,39 @@ func TestStrayFiles(t *testing.T) {
 		t.Errorf("an uploaded .DS_Store is an object: %q", keys)
 	}
 }
+
+func TestRefusedProtections(t *testing.T) {
+	stores(t, func(t *testing.T, data string) {
+		c := newClient(t, Options{Data: data})
+		c.ok("PUT", "/demo/k", "original", nil)
+		for name, value := range map[string]string{
+			"x-amz-server-side-encryption-customer-algorithm":             "AES256",
+			"x-amz-server-side-encryption-customer-key":                   "a2V5",
+			"x-amz-copy-source-server-side-encryption-customer-algorithm": "AES256",
+			"x-amz-object-lock-mode":                                      "COMPLIANCE",
+			"x-amz-object-lock-retain-until-date":                         "2030-01-01T00:00:00Z",
+			"x-amz-object-lock-legal-hold":                                "ON",
+		} {
+			headers := map[string]string{name: value}
+			for _, r := range [][2]string{{"PUT", "/demo/k"}, {"POST", "/demo/k?uploads="}, {"GET", "/demo/k"}, {"HEAD", "/demo/k"}} {
+				w := c.do(r[0], r[1], "changed", headers)
+				if w.Code != 501 {
+					t.Errorf("%s %s with %s: %d", r[0], r[1], name, w.Code)
+				}
+			}
+		}
+		if body := c.ok("GET", "/demo/k", "", nil).Body.String(); body != "original" {
+			t.Errorf("object changed: %q", body)
+		}
+		if w := c.do("GET", "/demo/k?X-Amz-Server-Side-Encryption-Customer-Algorithm=AES256", "", nil); w.Code != 501 {
+			t.Errorf("SSE-C in the query: %d", w.Code)
+		}
+		if w := c.do("PUT", "/locked", "", map[string]string{"x-amz-bucket-object-lock-enabled": "true"}); w.Code != 501 {
+			t.Errorf("locked bucket: %d", w.Code)
+		}
+		if w := c.do("HEAD", "/locked", "", nil); w.Code != 404 {
+			t.Errorf("locked bucket was created: %d", w.Code)
+		}
+		c.ok("PUT", "/unlocked", "", map[string]string{"x-amz-bucket-object-lock-enabled": "false"})
+	})
+}

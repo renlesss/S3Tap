@@ -38,6 +38,11 @@ func guard(next http.Handler) http.Handler {
 				return
 			}
 		}
+		if name := protection(r); name != "" {
+			reject(w, http.StatusNotImplemented, &authError{Code: "NotImplemented",
+				Message: "S3Tap does not support " + name + ": it would neither encrypt nor lock the object. Nothing was changed."})
+			return
+		}
 		if header := ignored(r); header != "" {
 			reject(w, http.StatusNotImplemented, &authError{Code: "NotImplemented",
 				Message: "S3Tap does not support the " + header + " header on this request. Nothing was changed."})
@@ -64,6 +69,21 @@ func ignored(r *http.Request) string {
 	for _, name := range names {
 		if r.Header.Get(name) != "" {
 			return name
+		}
+	}
+	return ""
+}
+
+// protection names an SSE-C or Object Lock setting, in a header or a presigned
+// query. Accepting one would tell the caller the data is protected.
+func protection(r *http.Request) string {
+	for _, values := range []map[string][]string{r.Header, r.URL.Query()} {
+		for name, value := range values {
+			lower := strings.ToLower(name)
+			if strings.Contains(lower, "server-side-encryption-customer-") || strings.HasPrefix(lower, "x-amz-object-lock-") ||
+				lower == "x-amz-bucket-object-lock-enabled" && !strings.EqualFold(strings.Join(value, ""), "false") {
+				return lower
+			}
 		}
 	}
 	return ""
