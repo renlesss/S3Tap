@@ -16,7 +16,12 @@ import (
 // canonical request, and every header in signed is listed in SignedHeaders.
 // Headers in unsigned are added after signing.
 func signedPut(target, signedPath, body string, signed, unsigned map[string]string) *http.Request {
-	r := httptest.NewRequest("PUT", "http://127.0.0.1:9000"+target, strings.NewReader(body))
+	return signedSend("PUT", target, signedPath, body, signed, unsigned)
+}
+
+// signedSend is signedPut for any method.
+func signedSend(method, target, signedPath, body string, signed, unsigned map[string]string) *http.Request {
+	r := httptest.NewRequest(method, "http://127.0.0.1:9000"+target, strings.NewReader(body))
 	r.Header.Set("Content-Length", strconv.Itoa(len(body)))
 	date := time.Now().UTC().Format("20060102T150405Z")
 	scope := date[:8] + "/us-east-1/s3/aws4_request"
@@ -32,7 +37,7 @@ func signedPut(target, signedPath, body string, signed, unsigned map[string]stri
 		}
 	}
 	slices.Sort(names)
-	canonical := parts{"PUT", signedPath, canonicalQuery(r.URL.Query()), headers["x-amz-content-sha256"], names, headers}.canonical()
+	canonical := parts{method, signedPath, canonicalQuery(r.URL.Query()), headers["x-amz-content-sha256"], names, headers}.canonical()
 	signature := hex.EncodeToString(sign(signingKey("test", scope), stringToSign(date, scope, canonical)))
 	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/"+scope+", SignedHeaders="+strings.Join(names, ";")+", Signature="+signature)
 	for name, value := range unsigned {

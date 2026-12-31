@@ -69,7 +69,11 @@ func (d *disk) GetObject(bucket, key string, r *gofakes3.ObjectRangeRequest) (*g
 	if d.noFile(bucket, key) {
 		return nil, gofakes3.KeyNotFound(key)
 	}
-	return d.MultiBucketBackend.GetObject(bucket, key, r)
+	obj, err := d.MultiBucketBackend.GetObject(bucket, key, r)
+	if obj != nil {
+		forget(obj.Metadata)
+	}
+	return obj, err
 }
 
 func (d *disk) HeadObject(bucket, key string) (*gofakes3.Object, error) {
@@ -79,7 +83,11 @@ func (d *disk) HeadObject(bucket, key string) (*gofakes3.Object, error) {
 	if d.noFile(bucket, key) {
 		return nil, gofakes3.KeyNotFound(key)
 	}
-	return d.MultiBucketBackend.HeadObject(bucket, key)
+	obj, err := d.MultiBucketBackend.HeadObject(bucket, key)
+	if obj != nil {
+		forget(obj.Metadata)
+	}
+	return obj, err
 }
 
 func (d *disk) PutObject(bucket, key string, meta map[string]string, input io.Reader, size int64, c *gofakes3.PutConditions) (gofakes3.PutObjectResult, error) {
