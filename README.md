@@ -114,6 +114,6 @@ A request that passes here can still fail on AWS:
 - Older `curl` versions (seen with 8.5.0) sign `= + ( )` in a path unencoded and are rejected: encode them in the URL.
 - The web UI uploads, downloads, deletes and copies presigned links. It has no login, so any program on your machine can read and change the files through it.
 
-Made by [renlesss](https://github.com/renlesss), with some AI help. Bug reports are very welcome
+Made by [renlesss](https://github.com/renlesss). Bug reports are very welcome.
 
 Built on [gofakes3](https://github.com/johannesboyne/gofakes3) (MIT).
