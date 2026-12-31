@@ -46,7 +46,7 @@ func reject(w http.ResponseWriter, status int, e *authError) {
 		log.Printf("hint: %s", e.Hint)
 	}
 	if e.CanonicalRequest != "" {
-		log.Printf("--- canonical request:\n%s\n--- string to sign:\n%s", e.CanonicalRequest, e.StringToSign)
+		log.Printf("--- canonical request:\n%s\n--- string to sign:\n%s", redacted(e).CanonicalRequest, e.StringToSign)
 	}
 	// Most clients print only Message, so the hint has to be part of it.
 	body := *e

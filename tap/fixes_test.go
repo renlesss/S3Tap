@@ -1,8 +1,10 @@
 package tap
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -321,5 +323,32 @@ func TestTokenNotInRequestLog(t *testing.T) {
 	}
 	if strings.Count(log, "REDACTED") < 2 {
 		t.Errorf("want both canonical requests, redacted: %s", log)
+	}
+}
+
+// The terminal output gets pasted into bug reports.
+func TestTokenNotInTerminalLog(t *testing.T) {
+	var out bytes.Buffer
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	c := newClient(t, Options{})
+	// A wrong signature logs the canonical request, with the token in a header
+	// line or in the query.
+	r := signedSend("GET", "/demo/k", "/demo/other", "", map[string]string{"x-amz-security-token": "SESSION-TOKEN"}, nil)
+	c.s.S3().ServeHTTP(httptest.NewRecorder(), r)
+	q := signedSend("GET", "/demo/k", "/demo/k", "", nil, nil)
+	q.Header.Del("Authorization")
+	date := q.Header.Get("X-Amz-Date")
+	q.URL.RawQuery = "X-Amz-Security-Token=QUERY-TOKEN&X-Amz-Signature=00&X-Amz-Expires=600&X-Amz-Date=" + date +
+		"&X-Amz-Credential=test%2F" + date[:8] + "%2Fus-east-1%2Fs3%2Faws4_request"
+	c.s.S3().ServeHTTP(httptest.NewRecorder(), q)
+
+	for _, token := range []string{"SESSION-TOKEN", "QUERY-TOKEN"} {
+		if strings.Contains(out.String(), token) {
+			t.Errorf("%s is in the terminal log:\n%s", token, out.String())
+		}
+	}
+	if strings.Count(out.String(), "REDACTED") != 2 {
+		t.Errorf("want both canonical requests, redacted:\n%s", out.String())
 	}
 }
