@@ -299,3 +299,27 @@ func TestLinkWithRegion(t *testing.T) {
 		t.Errorf("link: %d %s", w.Code, w.Body)
 	}
 }
+
+// The request log can be exported and shared.
+func TestTokenNotInRequestLog(t *testing.T) {
+	c := newClient(t, Options{})
+	// A wrong signature records the canonical request, which lists signed headers.
+	r := signedSend("GET", "/demo/k", "/demo/other", "", map[string]string{"x-amz-security-token": "SESSION-TOKEN"}, nil)
+	c.s.S3().ServeHTTP(httptest.NewRecorder(), r)
+	q := signedSend("GET", "/demo/k?X-Amz-Security-Token=QUERY-TOKEN&X-Amz-Signature=00", "/demo/k", "", nil, nil)
+	q.URL.RawQuery += "&X-Amz-Credential=test%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Expires=604800&X-Amz-Date=" + q.Header.Get("X-Amz-Date")
+	q.URL.RawQuery = strings.Replace(q.URL.RawQuery, "test%2F20260101", "test%2F"+q.Header.Get("X-Amz-Date")[:8], 1)
+	c.s.S3().ServeHTTP(httptest.NewRecorder(), q)
+
+	w := httptest.NewRecorder()
+	c.s.UI().ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:9001/api/requests", nil))
+	log := w.Body.String()
+	for _, token := range []string{"SESSION-TOKEN", "QUERY-TOKEN"} {
+		if strings.Contains(log, token) {
+			t.Errorf("%s is in the request log: %s", token, log)
+		}
+	}
+	if strings.Count(log, "REDACTED") < 2 {
+		t.Errorf("want both canonical requests, redacted: %s", log)
+	}
+}

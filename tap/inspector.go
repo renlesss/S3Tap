@@ -54,7 +54,7 @@ func (in *inspector) wrap(next http.Handler) http.Handler {
 		log.Printf("%-6s %s %d in=%dB %s", r.Method, r.URL.EscapedPath(), rec.status, size, took.Round(time.Microsecond))
 		in.mu.Lock()
 		defer in.mu.Unlock()
-		in.entries = append(in.entries, entry{start.Format("15:04:05"), r.Method, r.URL.EscapedPath(), rec.status, size, float64(took.Microseconds()) / 1000, rec.failure, curl})
+		in.entries = append(in.entries, entry{start.Format("15:04:05"), r.Method, r.URL.EscapedPath(), rec.status, size, float64(took.Microseconds()) / 1000, redacted(rec.failure), curl})
 		if len(in.entries) > 200 {
 			in.entries = in.entries[1:]
 		}

@@ -1,6 +1,9 @@
 package tap
 
-import "net/http"
+import (
+	"net/http"
+	"regexp"
+)
 
 // secretHeaders authenticate one request. The library stores every X-Amz-*
 // header as object metadata, so these must not reach it.
@@ -22,4 +25,17 @@ func forget(meta map[string]string) {
 	for _, name := range secretHeaders {
 		delete(meta, name)
 	}
+}
+
+// A canonical request holds the token as a header line or a query parameter.
+var tokenValue = regexp.MustCompile(`(?i)(x-amz-security-token[:=])[^&\n]+`)
+
+// redacted is a copy of a failure that is safe to keep in the request log.
+func redacted(failure *authError) *authError {
+	if failure == nil {
+		return nil
+	}
+	c := *failure
+	c.CanonicalRequest = tokenValue.ReplaceAllString(c.CanonicalRequest, "${1}REDACTED")
+	return &c
 }
