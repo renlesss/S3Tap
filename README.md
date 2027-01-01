@@ -2,15 +2,15 @@
 
 A local S3-compatible server for development that shows why a request was rejected.
 
-**Status: early development.** For local testing only, never for production. Don't give it real AWS credentials or session tokens, and use v0.5.2 or later: older versions stored or logged the session token.
-
 Point your client at it and a rejected request tells you why:
 
-```
-SignatureDoesNotMatch: The signature does not match the one S3Tap computed for this request.
-Hint: Your client's secret key has extra whitespace, a newline or quotes around it.
-Check the environment variable or config file.
-```
+<img src="docs/demo.gif" width="640" alt="aws s3 ls with a trailing space in the secret key fails with SignatureDoesNotMatch, and the hint says the secret has extra whitespace">
+
+<img src="docs/hint.png" width="640" alt="The request inspector showing the hint above the canonical request and string-to-sign">
+
+<img src="docs/requests.png" width="640" alt="The request log filtered to errors">
+
+**Status: early development.** For local testing only, never for production. Don't give it real AWS credentials or session tokens, and use v0.5.2 or later: older versions stored or logged the session token.
 
 ## Quick start
 
@@ -22,7 +22,13 @@ chmod +x s3tap-linux-amd64
 ./s3tap-linux-amd64
 ```
 
-Or run from source with Go 1.24+:
+Or install with Go 1.24+ (the binary is named `S3Tap`):
+
+```sh
+go install github.com/renlesss/S3Tap@latest
+```
+
+Or run from source:
 
 ```sh
 git clone https://github.com/renlesss/S3Tap
@@ -80,6 +86,30 @@ defer ts.Close()
 ```
 
 Import `github.com/renlesss/S3Tap/tap`.
+
+## In CI (GitHub Actions)
+
+No account or token needed. Steps for an `ubuntu-latest` job:
+
+```yaml
+- name: Start S3Tap
+  run: |
+    curl -fsSLO https://github.com/renlesss/S3Tap/releases/download/v0.5.2/s3tap-linux-amd64
+    chmod +x s3tap-linux-amd64
+    ./s3tap-linux-amd64 -memory -bucket demo -ui "" > s3tap.log 2>&1 &
+    timeout 30 sh -c 'until curl -s 127.0.0.1:9000 >/dev/null; do sleep 1; done'
+
+- name: Test
+  env:
+    AWS_ACCESS_KEY_ID: test
+    AWS_SECRET_ACCESS_KEY: test
+    AWS_DEFAULT_REGION: us-east-1
+  run: aws --endpoint-url http://127.0.0.1:9000 s3 ls s3://demo # replace with your tests
+
+- name: Show why requests were rejected
+  if: failure()
+  run: cat s3tap.log
+```
 
 ## Request log
 
