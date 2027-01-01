@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>S3Tap</title>
-<style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px;margin-bottom:8px}button,label.btn{font:inherit;padding:4px 8px;border:1px solid #8886;border-radius:4px;background:none;color:inherit}.acts{display:flex;gap:8px;align-items:center;white-space:nowrap}#tools{margin:8px 0}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}</style>
+<style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px;margin-bottom:8px}button,label.btn{font:inherit;padding:4px 8px;border:1px solid #8886;border-radius:4px;background:none;color:inherit}.acts{display:flex;gap:8px;align-items:center;white-space:nowrap}#tools{margin:8px 0}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}.hint{font-size:16px;font-weight:bold;overflow-wrap:anywhere;margin:8px 0;padding:10px;border-left:4px solid #e6a700;background:#e6a70026}</style>
 <nav><a href="#files">Files</a><a href="#requests">Requests</a></nav>
 <div id="files"><div id="path"></div><div id="tools" hidden><label class="btn">Upload<input type="file" id="upload" multiple hidden></label> <span id="status"></span></div><div id="items">Loading…</div></div>
 <div id="requests"><label><input type="checkbox" id="errors"> Errors only</label> <a href="/api/requests" download="s3tap-requests.json">Export JSON</a><div id="list">Waiting for requests…</div></div>
@@ -113,7 +113,10 @@ async function loadRequests() {
         const d = el("details", ""), x = e.Error;
         const s = el("summary", `${e.Time} ${e.Status} ${e.Method} ${e.Path} ${e.Bytes}B ${e.Millis}ms ${x ? x.Code : ""}`);
         if (e.Status >= 400) s.className = "bad";
-        const p = el("pre", x ? [x.Message, x.Hint && "HINT: " + x.Hint, x.CanonicalRequest && "--- canonical request\n" + x.CanonicalRequest, x.StringToSign && "--- string to sign\n" + x.StringToSign].filter(Boolean).join("\n\n") : "OK");
+        const parts = x ? [el("pre", x.Message)] : [el("pre", "OK")];
+        if (x && x.Hint) parts.push(el("div", "HINT: " + x.Hint, { className: "hint" }));
+        const signed = x ? [x.CanonicalRequest && "--- canonical request\n" + x.CanonicalRequest, x.StringToSign && "--- string to sign\n" + x.StringToSign].filter(Boolean).join("\n\n") : "";
+        if (signed) parts.push(el("pre", signed));
         const copy = el("button", "Copy as curl", { onclick: async () => {
           try {
             await navigator.clipboard.writeText(e.Curl);
@@ -122,7 +125,7 @@ async function loadRequests() {
             prompt("curl command", e.Curl);
           }
         } });
-        d.append(s, copy, p);
+        d.append(s, copy, ...parts);
         $("list").append(d);
       }
     }
