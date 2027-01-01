@@ -26,3 +26,26 @@ func TestGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardStorageClass(t *testing.T) {
+	reached := false
+	h := guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
+	for _, tc := range []struct {
+		method, url, class string
+		want               int
+	}{
+		{"PUT", "http://127.0.0.1:9000/b/k", "BOGUS", 400},
+		{"PUT", "http://127.0.0.1:9000/b/k", "STANDARD_IA", 200},
+		{"POST", "http://127.0.0.1:9000/b/k?uploads=", "BOGUS", 400},
+		{"GET", "http://127.0.0.1:9000/b/k", "BOGUS", 200},
+	} {
+		reached = false
+		r := httptest.NewRequest(tc.method, tc.url, nil)
+		r.Header.Set("X-Amz-Storage-Class", tc.class)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want || reached != (tc.want == 200) {
+			t.Errorf("%s %s %s: got %d (reached %v), want %d", tc.method, tc.url, tc.class, w.Code, reached, tc.want)
+		}
+	}
+}

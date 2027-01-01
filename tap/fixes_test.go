@@ -67,6 +67,37 @@ func filesWith(t *testing.T, dir, text string) (found []string) {
 	return found
 }
 
+func TestUnknownStorageClass(t *testing.T) {
+	stores(t, func(t *testing.T, data string) {
+		c := newClient(t, Options{Data: data})
+		c.ok("PUT", "/demo/source", "x", nil)
+		bogus := map[string]string{"x-amz-storage-class": "BOGUS"}
+		rejected := []struct {
+			method, target string
+			headers        map[string]string
+		}{
+			{"PUT", "/demo/put", bogus},
+			{"PUT", "/demo/copy", map[string]string{"x-amz-storage-class": "BOGUS", "x-amz-copy-source": "/demo/source"}},
+			{"POST", "/demo/multi?uploads=", bogus},
+		}
+		for _, req := range rejected {
+			w := c.do(req.method, req.target, "x", req.headers)
+			if w.Code != 400 || !strings.Contains(w.Body.String(), "InvalidStorageClass") {
+				t.Errorf("%s %s: %d %s", req.method, req.target, w.Code, w.Body)
+			}
+		}
+		for _, key := range []string{"put", "copy"} {
+			if code := c.do("GET", "/demo/"+key, "", nil).Code; code != 404 {
+				t.Errorf("%s was stored: GET %d", key, code)
+			}
+		}
+		// A class AWS lists keeps working
+		if w := c.do("PUT", "/demo/standard", "x", map[string]string{"x-amz-storage-class": "STANDARD_IA"}); w.Code != 200 {
+			t.Errorf("STANDARD_IA: %d %s", w.Code, w.Body)
+		}
+	})
+}
+
 func TestAuthHeadersNotStored(t *testing.T) {
 	stores(t, func(t *testing.T, data string) {
 		c := newClient(t, Options{Data: data})
