@@ -1,9 +1,10 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>S3Tap</title>
-<style>:root{color-scheme:light dark}body{font:13px monospace;margin:8px}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px;margin-bottom:8px}button,label.btn{font:inherit;padding:4px 8px;border:1px solid #8886;border-radius:4px;background:none;color:inherit}.acts{display:flex;gap:8px;align-items:center;white-space:nowrap}#tools{margin:8px 0}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}.hint{font-size:16px;font-weight:bold;overflow-wrap:anywhere;margin:8px 0;padding:10px;border-left:4px solid #e6a700;background:#e6a70026}</style>
-<nav><a href="#files">Files</a><a href="#requests">Requests</a></nav>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='22' fill='%231c1f24'/%3E%3Cpath d='M14 36H96M84 23L100 36L84 49' fill='none' stroke='%23f2f2f2' stroke-width='10' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M46 36V84H58' fill='none' stroke='%23e6a700' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='46' cy='36' r='13' fill='%231c1f24' stroke='%23e6a700' stroke-width='8'/%3E%3Crect x='60' y='74' width='46' height='20' rx='6' fill='%23e6a700'/%3E%3C/svg%3E">
+<style>:root{color-scheme:light dark}body{font:14px system-ui,sans-serif;margin:8px}pre,summary,.row,#path,code{font:13px monospace}header{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-bottom:8px}.brand{display:flex;align-items:center;gap:8px;font-weight:bold;font-size:16px}.st{font-weight:bold;color:#1a7f37}.bad .st{color:inherit}@media (prefers-color-scheme:dark){.st{color:#3fb950}}details,.row{border-bottom:1px solid #8884;padding:8px 0}summary,.row{word-break:break-all}.row{display:flex;justify-content:space-between;gap:8px}nav{display:flex;gap:16px;font-size:16px}button,label.btn{font:inherit;padding:4px 8px;border:1px solid #8886;border-radius:4px;background:none;color:inherit}.acts{display:flex;gap:8px;align-items:center;white-space:nowrap}#tools{margin:8px 0}nav a.on{font-weight:bold;text-decoration:none}.bad{color:#d33}pre{white-space:pre-wrap;word-break:break-all}.hint{font-size:16px;font-weight:bold;overflow-wrap:anywhere;margin:8px 0;padding:10px;border-left:4px solid #e6a700;background:#e6a70026}</style>
+<header><span class="brand"><svg width="24" height="24" viewBox="0 0 120 120" aria-hidden="true"><rect width='120' height='120' rx='22' fill='#1c1f24'/><path d='M14 36H96M84 23L100 36L84 49' fill='none' stroke='#f2f2f2' stroke-width='10' stroke-linecap='round' stroke-linejoin='round'/><path d='M46 36V84H58' fill='none' stroke='#e6a700' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/><circle cx='46' cy='36' r='13' fill='#1c1f24' stroke='#e6a700' stroke-width='8'/><rect x='60' y='74' width='46' height='20' rx='6' fill='#e6a700'/></svg>S3Tap</span><nav><a href="#files">Files</a><a href="#requests">Requests</a></nav></header>
 <div id="files"><div id="path"></div><div id="tools" hidden><label class="btn">Upload<input type="file" id="upload" multiple hidden></label> <span id="status"></span></div><div id="items">Loading…</div></div>
-<div id="requests"><label><input type="checkbox" id="errors"> Errors only</label> <a href="/api/requests" download="s3tap-requests.json">Export JSON</a><div id="list">Waiting for requests…</div></div>
+<div id="requests"><label><input type="checkbox" id="errors"> Errors only</label> <a href="/api/requests" download="s3tap-requests.json">Export JSON</a><div id="empty"><p>No requests yet. With the default address and credentials, try:</p><pre id="cmd">AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 aws --endpoint-url http://127.0.0.1:9000 s3 ls</pre><button id="copycmd">Copy</button></div><div id="list"></div></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text, ...props });
@@ -100,34 +101,63 @@ async function showFiles() {
   $("items").replaceChildren(...(rows.length ? rows : [row("Empty")]));
 }
 
+// Rows are reused between polls, so an open request stays open.
+const rows = new Map();
+function requestRow(e) {
+  const d = el("details", ""), x = e.Error;
+  const s = el("summary", "");
+  s.append(`${e.Time} `, el("span", e.Status, { className: "st" }), ` ${e.Method} ${e.Path} ${e.Bytes}B ${e.Millis}ms ${x ? x.Code : ""}`);
+  if (e.Status >= 400) s.className = "bad";
+  const parts = x ? [el("pre", x.Message)] : [el("pre", "OK")];
+  if (x && x.Hint) parts.push(el("div", "HINT: " + x.Hint, { className: "hint" }));
+  const signed = x ? [x.CanonicalRequest && "--- canonical request\n" + x.CanonicalRequest, x.StringToSign && "--- string to sign\n" + x.StringToSign].filter(Boolean).join("\n\n") : "";
+  if (signed) parts.push(el("pre", signed));
+  const copy = el("button", "Copy as curl", { onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(e.Curl);
+      copy.textContent = "Copied";
+    } catch {
+      prompt("curl command", e.Curl);
+    }
+  } });
+  d.append(s, copy, ...parts);
+  return d;
+}
+
+function render(entries) {
+  const only = $("errors").checked, seen = new Map(), wanted = [], keys = new Set();
+  for (const e of entries) {
+    const base = JSON.stringify(e), n = seen.get(base) || 0, key = n + base;
+    seen.set(base, n + 1);
+    keys.add(key);
+    if (only && e.Status < 400) continue;
+    if (!rows.has(key)) rows.set(key, requestRow(e));
+    wanted.unshift(rows.get(key));
+  }
+  for (const key of rows.keys()) if (!keys.has(key)) rows.delete(key);
+  const list = $("list"), keep = new Set(wanted);
+  for (const d of [...list.children]) if (!keep.has(d)) d.remove();
+  wanted.forEach((d, i) => { if (list.children[i] !== d) list.insertBefore(d, list.children[i] || null); });
+  $("empty").hidden = entries.length > 0;
+}
+
+$("copycmd").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("cmd").textContent);
+    $("copycmd").textContent = "Copied";
+  } catch {
+    prompt("command", $("cmd").textContent);
+  }
+};
+
 let last = "";
 async function loadRequests() {
   try {
     const text = await (await fetch("/api/requests")).text();
     const only = $("errors").checked;
     if (text + only !== last) {
+      render(JSON.parse(text) || []);
       last = text + only;
-      $("list").textContent = "";
-      for (const e of (JSON.parse(text) || []).reverse()) {
-        if (only && e.Status < 400) continue;
-        const d = el("details", ""), x = e.Error;
-        const s = el("summary", `${e.Time} ${e.Status} ${e.Method} ${e.Path} ${e.Bytes}B ${e.Millis}ms ${x ? x.Code : ""}`);
-        if (e.Status >= 400) s.className = "bad";
-        const parts = x ? [el("pre", x.Message)] : [el("pre", "OK")];
-        if (x && x.Hint) parts.push(el("div", "HINT: " + x.Hint, { className: "hint" }));
-        const signed = x ? [x.CanonicalRequest && "--- canonical request\n" + x.CanonicalRequest, x.StringToSign && "--- string to sign\n" + x.StringToSign].filter(Boolean).join("\n\n") : "";
-        if (signed) parts.push(el("pre", signed));
-        const copy = el("button", "Copy as curl", { onclick: async () => {
-          try {
-            await navigator.clipboard.writeText(e.Curl);
-            copy.textContent = "Copied";
-          } catch {
-            prompt("curl command", e.Curl);
-          }
-        } });
-        d.append(s, copy, ...parts);
-        $("list").append(d);
-      }
     }
   } catch {}
   setTimeout(loadRequests, 1000);
