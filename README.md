@@ -94,7 +94,7 @@ No account or token needed. Steps for an `ubuntu-latest` job:
 ```yaml
 - name: Start S3Tap
   run: |
-    curl -fsSLO https://github.com/renlesss/S3Tap/releases/download/v0.5.2/s3tap-linux-amd64
+    curl -fsSLO https://github.com/renlesss/S3Tap/releases/download/v0.5.3/s3tap-linux-amd64
     chmod +x s3tap-linux-amd64
     ./s3tap-linux-amd64 -memory -bucket demo -ui "" > s3tap.log 2>&1 &
     timeout 30 sh -c 'until curl -s 127.0.0.1:9000 >/dev/null; do sleep 1; done'
@@ -144,6 +144,6 @@ A request that passes here can still fail on AWS:
 - Older `curl` versions (seen with 8.5.0) sign `= + ( )` in a path unencoded and are rejected: encode them in the URL.
 - The web UI uploads, downloads, deletes and copies presigned links. It has no login, so any program on your machine can read and change the files through it.
 
-Made by [renlesss](https://github.com/renlesss). Bug reports are very welcome.
+Made by [renlesss](https://github.com/renlesss), with some AI help. Bug reports are very welcome.
 
 Built on [gofakes3](https://github.com/johannesboyne/gofakes3) (MIT).
