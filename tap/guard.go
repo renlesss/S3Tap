@@ -4,6 +4,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -15,6 +16,12 @@ var unsupported = []string{
 	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock",
 	"renameObject", "replication", "requestPayment", "restore", "retention", "select",
 	"session", "torrent", "website",
+}
+
+// storageClasses are the classes AWS accepts for x-amz-storage-class.
+var storageClasses = []string{
+	"STANDARD", "REDUCED_REDUNDANCY", "STANDARD_IA", "ONEZONE_IA", "INTELLIGENT_TIERING",
+	"GLACIER", "DEEP_ARCHIVE", "OUTPOSTS", "GLACIER_IR", "SNOW", "EXPRESS_ONEZONE",
 }
 
 // guard answers clearly instead of letting a request do something else.
@@ -43,6 +50,12 @@ func guard(next http.Handler) http.Handler {
 				Message: "S3Tap does not support " + name + ": it would neither encrypt nor lock the object. Nothing was changed."})
 			return
 		}
+		if class := storageClass(r); class != "" {
+			reject(w, http.StatusBadRequest, &authError{Code: "InvalidStorageClass",
+				Message: "The storage class " + class + " is not valid.",
+				Hint:    "Use a class S3 lists for x-amz-storage-class, such as STANDARD, STANDARD_IA or GLACIER."})
+			return
+		}
 		if header := ignored(r); header != "" {
 			reject(w, http.StatusNotImplemented, &authError{Code: "NotImplemented",
 				Message: "S3Tap does not support the " + header + " header on this request. Nothing was changed."})
@@ -53,6 +66,19 @@ func guard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// storageClass names a class on a request that would store an object. The
+// library keeps no class, so a made-up one would be accepted and forgotten.
+func storageClass(r *http.Request) string {
+	if r.Method != http.MethodPut && !(r.Method == http.MethodPost && r.URL.Query().Has("uploads")) {
+		return ""
+	}
+	class := r.Header.Get("X-Amz-Storage-Class")
+	if class == "" || slices.Contains(storageClasses, class) {
+		return ""
+	}
+	return class
 }
 
 // ignored names a header the library would drop, turning a conditional or
