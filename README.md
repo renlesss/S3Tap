@@ -52,7 +52,7 @@ Rejected requests get a specific code (`AccessDenied`, `InvalidAccessKeyId`, `Re
 
 On a mismatch S3Tap also re-signs the request with common client mistakes (stray whitespace in the secret, different `Host`, wrong path or query encoding, headers or paths changed by a proxy). If one of them reproduces your signature, the `Hint` field names it.
 
-Signatures are checked strictly: `x-amz-*` headers that are sent but not signed are refused, the path must be signed URL-encoded, and `x-amz-checksum-*` headers and trailers are compared with the body.
+Signatures are checked strictly: `x-amz-*` headers that are sent but not signed are refused, the path must be signed URL-encoded, and `x-amz-checksum-*` headers and trailers are compared with the body. `STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER` uploads also verify `x-amz-trailer-signature`. Checksums in presigned URL queries are covered by the URL signature and not compared with the body, as on AWS.
 
 Unsupported features answer `NotImplemented` and change nothing: bucket policy, CORS and lifecycle configuration, bucket encryption settings, SSE-C, Object Lock and similar. Conditional `DeleteObject`, appends and date conditions on copies are refused the same way. ACL calls are accepted and ignored.
 
@@ -131,7 +131,6 @@ A request that passes here can still fail on AWS:
 - `host` does not have to be signed, the credential scope is not validated, and a missing `x-amz-content-sha256` or an unknown `STREAMING-` value is accepted.
 - Multipart: parts may be listed out of order or be smaller than 5 MB, and the checksum of the whole object is not verified.
 - SSE-S3 and SSE-KMS headers are accepted and nothing is encrypted. Unknown ACLs and storage classes are accepted too.
-- Trailer signatures in chunked uploads and checksums in presigned URL queries are not verified.
 
 ## Limitations
 

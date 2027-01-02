@@ -2,6 +2,7 @@ package tap
 
 import (
 	"bufio"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -9,19 +10,21 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 var (
-	errChunkSignature = errors.New("chunk signature differs")
-	errChunkFormat    = errors.New("malformed chunk framing")
-	errStore          = errors.New("cannot store chunk")
+	errChunkSignature   = errors.New("chunk signature differs")
+	errTrailerSignature = errors.New("trailer signature x-amz-trailer-signature is missing or differs")
+	errChunkFormat      = errors.New("malformed chunk framing")
+	errStore            = errors.New("cannot store chunk")
 )
 
 func chunkErrorCode(err error) string {
 	switch {
-	case errors.Is(err, errChunkSignature):
+	case errors.Is(err, errChunkSignature), errors.Is(err, errTrailerSignature):
 		return "SignatureDoesNotMatch"
 	case errors.Is(err, errChunkFormat):
 		return "InvalidRequest"
@@ -62,7 +65,7 @@ func checkBody(r *http.Request, s *signing) (func(), *authError) {
 	chunked := strings.HasPrefix(declared, "STREAMING-")
 	if chunked {
 		var trailers map[string]string
-		n, trailers, err = decodeChunks(out, r.Body, s, strings.HasPrefix(declared, "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"))
+		n, trailers, err = decodeChunks(out, r.Body, s, strings.HasPrefix(declared, "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"), declared == "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER")
 		if err != nil {
 			return bad(chunkErrorCode(err), "Chunked upload: "+err.Error())
 		}
@@ -97,9 +100,10 @@ func checkBody(r *http.Request, s *signing) (func(), *authError) {
 	return cleanup, nil
 }
 
-// decodeChunks strips aws-chunked framing and, if signed, checks every chunk.
+// decodeChunks strips aws-chunked framing and, if signed, checks every chunk and,
+// when trailerSigned, the signature over the trailing headers.
 // It returns the trailing headers with lower-cased names.
-func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total int64, trailers map[string]string, err error) {
+func decodeChunks(out io.Writer, body io.Reader, s *signing, signed, trailerSigned bool) (total int64, trailers map[string]string, err error) {
 	in := bufio.NewReader(body)
 	previous := s.signature
 	for {
@@ -132,6 +136,12 @@ func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total
 					trailers[strings.ToLower(strings.TrimSpace(name))] = strings.TrimSpace(value)
 				}
 			}
+			if err == nil && trailerSigned {
+				want := hex.EncodeToString(sign(s.key, trailerStringToSign(s, previous, trailers)))
+				if !hmac.Equal([]byte(want), []byte(trailers["x-amz-trailer-signature"])) {
+					return total, nil, errTrailerSignature
+				}
+			}
 			return total, trailers, err
 		}
 		if _, err := out.Write(data); err != nil {
@@ -142,4 +152,20 @@ func decodeChunks(out io.Writer, body io.Reader, s *signing, signed bool) (total
 			return total, nil, fmt.Errorf("%w: missing chunk terminator", errChunkFormat)
 		}
 	}
+}
+
+func trailerStringToSign(s *signing, lastChunkSig string, trailers map[string]string) string {
+	names := make([]string, 0, len(trailers))
+	for name := range trailers {
+		if name != "x-amz-trailer-signature" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	var canonical strings.Builder
+	for _, name := range names {
+		canonical.WriteString(name + ":" + strings.Join(strings.Fields(trailers[name]), " ") + "\n")
+	}
+	sum := sha256.Sum256([]byte(canonical.String()))
+	return "AWS4-HMAC-SHA256-TRAILER\n" + s.date + "\n" + s.scope + "\n" + lastChunkSig + "\n" + hex.EncodeToString(sum[:])
 }
