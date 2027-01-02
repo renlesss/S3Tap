@@ -67,6 +67,45 @@ func filesWith(t *testing.T, dir, text string) (found []string) {
 	return found
 }
 
+func TestMaxKeysZero(t *testing.T) {
+	stores(t, func(t *testing.T, data string) {
+		c := newClient(t, Options{Data: data})
+		for _, key := range []string{"a", "b"} {
+			c.ok("PUT", "/demo/"+key, "1", nil)
+		}
+		for _, tc := range []struct {
+			query string
+			v2    bool
+		}{
+			{"max-keys=0", false},
+			{"list-type=2&max-keys=0", true},
+			{"max-keys=0&prefix=a&delimiter=%2F", false},
+		} {
+			body := c.ok("GET", "/demo?"+tc.query, "", nil).Body.String()
+			if strings.Contains(body, "<Contents>") || strings.Contains(body, "<CommonPrefixes>") {
+				t.Errorf("%q: keys returned: %s", tc.query, body)
+			}
+			if !strings.Contains(body, "<IsTruncated>false</IsTruncated>") || !strings.Contains(body, "<MaxKeys>0</MaxKeys>") {
+				t.Errorf("%q: %s", tc.query, body)
+			}
+			if v2 := strings.Contains(body, "<KeyCount>0</KeyCount>"); v2 != tc.v2 {
+				t.Errorf("%q: KeyCount present %v, want %v: %s", tc.query, v2, tc.v2, body)
+			}
+			if keys, prefixes := c.list(tc.query); len(keys) != 0 || len(prefixes) != 0 {
+				t.Errorf("%q: %q %q", tc.query, keys, prefixes)
+			}
+		}
+		// A bucket that is not there still says so.
+		if w := c.do("GET", "/absent?max-keys=0", "", nil); w.Code != 404 || !strings.Contains(w.Body.String(), "NoSuchBucket") {
+			t.Errorf("missing bucket: %d %s", w.Code, w.Body)
+		}
+		// A real limit still lists keys.
+		if keys, _ := c.list("max-keys=1"); len(keys) != 1 {
+			t.Errorf("max-keys=1: %q", keys)
+		}
+	})
+}
+
 func TestAuthHeadersNotStored(t *testing.T) {
 	stores(t, func(t *testing.T, data string) {
 		c := newClient(t, Options{Data: data})
