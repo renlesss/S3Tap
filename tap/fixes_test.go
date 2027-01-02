@@ -67,6 +67,36 @@ func filesWith(t *testing.T, dir, text string) (found []string) {
 	return found
 }
 
+func TestListMultipartUploadsEmpty(t *testing.T) {
+	stores(t, func(t *testing.T, data string) {
+		c := newClient(t, Options{Data: data})
+		w := c.do("GET", "/demo?uploads=", "", nil)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, "<ListMultipartUploadsResult") {
+			t.Fatalf("empty bucket: %d %s", w.Code, body)
+		}
+		if strings.Contains(body, "<Upload>") || !strings.Contains(body, "<IsTruncated>false</IsTruncated>") ||
+			!strings.Contains(body, "<Bucket>demo</Bucket>") || !strings.Contains(body, "<MaxUploads>1000</MaxUploads>") {
+			t.Errorf("empty bucket: %s", body)
+		}
+		// The request's own markers are echoed, as S3 does.
+		body = c.ok("GET", "/demo?uploads=&key-marker=k&max-uploads=5", "", nil).Body.String()
+		if !strings.Contains(body, "<KeyMarker>k</KeyMarker>") || !strings.Contains(body, "<MaxUploads>5</MaxUploads>") {
+			t.Errorf("markers: %s", body)
+		}
+		// A bucket that is not there still says so.
+		if w := c.do("GET", "/absent?uploads=", "", nil); w.Code != 404 || !strings.Contains(w.Body.String(), "NoSuchBucket") {
+			t.Errorf("missing bucket: %d %s", w.Code, w.Body)
+		}
+		// An upload in flight is still listed by the library.
+		c.ok("POST", "/demo/multi?uploads=", "", nil)
+		body = c.ok("GET", "/demo?uploads=", "", nil).Body.String()
+		if !strings.Contains(body, "<Key>multi</Key>") {
+			t.Errorf("upload missing: %s", body)
+		}
+	})
+}
+
 func TestAuthHeadersNotStored(t *testing.T) {
 	stores(t, func(t *testing.T, data string) {
 		c := newClient(t, Options{Data: data})
